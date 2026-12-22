@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Lang } from '../../../src/engine/types';
+import { ex, type Row } from './helpers';
+
+const CASES: Record<Lang, Row[]> = {
+  en: [
+    ['within thirty (30) days', ['duration:30/day=thirty (30) days']],
+    ['five (5) items', ['number:5=five (5)']],
+    ['twenty (30) days', ['number:20=twenty', 'number:30=30']],
+    ['within 30 days', ['duration:30/day=30 days']],
+    ['within 1 day', ['duration:1/day=1 day']],
+    ['in 2 weeks', ['duration:14/day=2 weeks']],
+    ['in two weeks', ['duration:14/day=two weeks']],
+    ['in a week', ['duration:7/day=a week']],
+    ['in one week', ['duration:7/day=one week']],
+    ['in a fortnight', ['duration:14/day=a fortnight']],
+    ['for 3 months', ['duration:3/month=3 months']],
+    ['for a year', ['duration:12/month=a year']],
+    ['for 2 years', ['duration:24/month=2 years']],
+    ['each quarter, 2 quarters', ['duration:6/month=2 quarters']],
+    ['within 24 hours', ['duration:1440/minute=24 hours']],
+    ['within 90 minutes', ['duration:90/minute=90 minutes']],
+    ['within 1 hour 15 minutes', ['duration:75/minute=1 hour 15 minutes']],
+    ['a 30-day trial', ['duration:30/day=30-day']],
+    ['a 14-day notice and a six-month term', ['duration:14/day=14-day', 'duration:6/month=six-month']],
+    ['within 3 working days', ['duration:3/business-day=3 working days']],
+    ['within 5 business days', ['duration:5/business-day=5 business days']],
+    ['1 day and 24 hours', ['duration:1/day=1 day', 'duration:1440/minute=24 hours']],
+    ['1 month and 30 days', ['duration:1/month=1 month', 'duration:30/day=30 days']],
+    ['one day at a time', ['duration:1/day=one day']],
+    ['a day off', []],
+    ['A single day is free', []],
+    ['one hour', ['duration:60/minute=one hour']],
+    ['2.5 hours', ['duration:150/minute=2.5 hours']],
+    ['after 30 days', ['duration:30/day=30 days']],
+    ['10 to 20 days', ['duration:10/day=10', 'duration:20/day=20 days']],
+    ['10-20 days', ['duration:10/day=10', 'duration:20/day=20 days']],
+    ['at once', []],
+    ['the May meeting and a march to work', []],
+  ],
+  de: [
+    ['innerhalb von dreißig (30) Tagen', ['duration:30/day=dreißig (30) Tagen']],
+    ['innerhalb von 30 Tagen', ['duration:30/day=30 Tagen']],
+    ['innerhalb von einem Tag', ['duration:1/day=einem Tag']],
+    ['in 2 Wochen', ['duration:14/day=2 Wochen']],
+    ['in zwei Wochen', ['duration:14/day=zwei Wochen']],
+    ['in einer Woche', ['duration:7/day=einer Woche']],
+    ['in acht Tagen', ['duration:7/day=acht Tagen']],
+    ['in 8 Tagen', ['duration:8/day=8 Tagen']],
+    ['in vierzehn Tagen', ['duration:14/day=vierzehn Tagen']],
+    ['für 3 Monate', ['duration:3/month=3 Monate']],
+    ['für ein Jahr', ['duration:12/month=ein Jahr']],
+    ['für 2 Jahre', ['duration:24/month=2 Jahre']],
+    ['innerhalb von 24 Stunden', ['duration:1440/minute=24 Stunden']],
+    ['innerhalb von 90 Minuten', ['duration:90/minute=90 Minuten']],
+    ['eine 14-tägige Frist', ['duration:14/day=14-tägige']],
+    ['eine 30-Tage-Frist', ['duration:30/day=30-Tage']],
+    ['eine zweiwöchige Frist', ['duration:14/day=zweiwöchige']],
+    ['eine 14-tägig laufende Frist', ['duration:14/day=14-tägig']],
+    ['innerhalb von 3 Werktagen', ['duration:3/business-day=3 Werktagen']],
+    ['innerhalb von 5 Arbeitstagen', ['duration:5/business-day=5 Arbeitstagen']],
+    ['einmal pro Tag', []],
+    ['außer Acht lassen', []],
+    ['Acht Tage später', ['duration:7/day=Acht Tage']],
+    ['mit Achtung', []],
+  ],
+  fr: [
+    ['dans les 30 jours', ['duration:30/day=30 jours']],
+    ['sous 1 jour', ['duration:1/day=1 jour']],
+    ['sous un jour', ['duration:1/day=un jour']],
+    ['dans 2 semaines', ['duration:14/day=2 semaines']],
+    ['dans deux semaines', ['duration:14/day=deux semaines']],
+    ['dans une semaine', ['duration:7/day=une semaine']],
+    ['sous quinze jours', ['duration:14/day=quinze jours']],
+    ['sous huit jours', ['duration:7/day=huit jours']],
+    ['sous 15 jours', ['duration:15/day=15 jours']],
+    ['sous 8 jours', ['duration:8/day=8 jours']],
+    ['pendant 3 mois', ['duration:3/month=3 mois']],
+    ['pendant un an', ['duration:12/month=un an']],
+    ['pendant 2 ans', ['duration:24/month=2 ans']],
+    ['sous 24 heures', ['duration:1440/minute=24 heures']],
+    ['sous 90 minutes', ['duration:90/minute=90 minutes']],
+    ['pendant 1 h 15', ['duration:75/minute=1 h 15']],
+    ['sous 3 jours ouvrés', ['duration:3/business-day=3 jours ouvrés']],
+    ['sous 5 jours ouvrables', ['duration:5/business-day=5 jours ouvrables']],
+    ['un préavis de 30 jours', ['duration:30/day=30 jours']],
+    ['une fois par mois', []],
+    ['un neuf mois', ['duration:9/month=neuf mois']],
+    ['le délai est de 6 jours, ou dix jours', ['duration:6/day=6 jours', 'duration:10/day=dix jours']],
+  ],
+  es: [
+    ['en 30 días', ['duration:30/day=30 días']],
+    ['en 30 dias', ['duration:30/day=30 dias']],
+    ['en 1 día', ['duration:1/day=1 día']],
+    ['en un día', ['duration:1/day=un día']],
+    ['en 2 semanas', ['duration:14/day=2 semanas']],
+    ['en dos semanas', ['duration:14/day=dos semanas']],
+    ['en una semana', ['duration:7/day=una semana']],
+    ['en quince días', ['duration:14/day=quince días']],
+    ['en ocho días', ['duration:7/day=ocho días']],
+    ['en 15 días', ['duration:15/day=15 días']],
+    ['en 8 días', ['duration:8/day=8 días']],
+    ['durante 3 meses', ['duration:3/month=3 meses']],
+    ['durante un año', ['duration:12/month=un año']],
+    ['durante 2 años', ['duration:24/month=2 años']],
+    ['en 24 horas', ['duration:1440/minute=24 horas']],
+    ['en 90 minutos', ['duration:90/minute=90 minutos']],
+    ['en 3 días hábiles', ['duration:3/business-day=3 días hábiles']],
+    ['en 5 días laborables', ['duration:5/business-day=5 días laborables']],
+    ['una vez al mes', []],
+    ['en once días', ['duration:11/day=once días']],
+    ['un día a la vez', ['duration:1/day=un día']],
+  ],
+};
+
+for (const lang of ['en', 'de', 'fr', 'es'] as const) {
+  test(`durations ${lang}`, () => {
+    const bad: string[] = [];
+    for (const [text, expected] of CASES[lang]) {
+      const got = ex(lang, text);
+      if (JSON.stringify(got) !== JSON.stringify(expected)) {
+        bad.push(`${JSON.stringify(text)}\n   expected ${JSON.stringify(expected)}\n   got      ${JSON.stringify(got)}`);
+      }
+    }
+    assert.deepEqual(bad, []);
+  });
+}

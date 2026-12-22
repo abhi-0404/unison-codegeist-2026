@@ -1,0 +1,4 @@
+SHA-256 of each frozen pairs file (computed after validation passed)
+07ea810085f17bd12962e3f9f63d2431d3434130171c4ca9532dd06ecd60390d  bench/pairs/de.ts
+008f4cfbf8ca57cce42614eaca9a2b553d38069c3dc016b2dd4ba9480693f112  bench/pairs/fr.ts
+a9b57f19ba1d3f241c4c2a5b9446c910ed60ed7a5d249e56ce35aac0b1c17da2  bench/pairs/es.ts

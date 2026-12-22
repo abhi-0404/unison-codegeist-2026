@@ -1,0 +1,160 @@
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs22.x
+  rovo:
+    tag: unison
+    description: Finds numbers and dates that differ between translated pages
+    keywords:
+      - translation
+      - consistency
+      - confluence
+
+modules:
+  confluence:contentBylineItem:
+    - key: unison-byline
+      title: Unison
+      tooltip: Translation facts check
+      resource: main
+      render: native
+      viewportSize: large
+      viewportContainer: modal
+      resolver:
+        function: resolver
+      dynamicProperties:
+        function: byline-props
+
+  confluence:globalPage:
+    - key: unison-home
+      title: Unison
+      route: unison
+      resource: main
+      render: native
+      resolver:
+        function: resolver
+
+  trigger:
+    - key: page-updated
+      function: on-page-event
+      events:
+        - avi:confluence:updated:page
+      filter:
+        ignoreSelf: true
+
+  consumer:
+    - key: check-consumer
+      queue: check-queue
+      function: check-worker
+
+  action:
+    - key: check-translation
+      name: Check translation
+      function: action-check
+      actionVerb: GET
+      description: |
+        Compares a Confluence page with its linked translations and returns, for each pair, how many facts
+        differ, are missing, are extra or need a person to decide. Use it when someone asks whether a
+        page matches its translation. It does not judge meaning.
+      inputs:
+        pageId:
+          title: Page ID
+          type: string
+          required: false
+          description: Confluence page ID or page address. Leave empty to use the page that is open.
+    - key: list-mismatches
+      name: List mismatches
+      function: action-list
+      actionVerb: GET
+      description: |
+        Lists the facts that disagree between a page and its linked translations, with the exact
+        quotes from both pages, a verdict and a number for each one. Use it to show what differs.
+      inputs:
+        pageId:
+          title: Page ID
+          type: string
+          required: false
+          description: Confluence page ID or page address. Leave empty to use the page that is open.
+    - key: explain-mismatch
+      name: Explain mismatch
+      function: action-explain
+      actionVerb: GET
+      description: |
+        Explains how one mismatch from list-mismatches came about by reading the page history, for
+        example which edit changed one page and not the other. Use it when someone asks why two pages disagree.
+      inputs:
+        pageId:
+          title: Page ID
+          type: string
+          required: false
+          description: Confluence page ID or page address. Leave empty to use the page that is open.
+        number:
+          title: Mismatch number
+          type: integer
+          required: true
+          description: The number of the mismatch in the list-mismatches result.
+        quote:
+          title: Quote
+          type: string
+          required: false
+          description: The exact quote of that mismatch from the list, used to detect a changed page.
+
+  rovo:agent:
+    - key: unison-agent
+      name: Unison
+      description: Reports facts that differ between language versions of a Confluence page
+      prompt: |
+        You report what the Unison actions return about numbers, dates, durations, prices and similar
+        facts that differ between a Confluence page and its translations. Rules:
+        - Only state what an action returned. Quote values exactly as returned, in the language they appear in.
+        - Never invent, convert or judge a value, and never say which page is right. Say what each page states.
+        - Never say a page is correct or fine. At most say that Unison found no differences in the facts it checks.
+        - Use the verdict words from the action as they are: AGREES, DIFFERS, MISSING, EXTRA, CANNOT TELL.
+        - CANNOT TELL means a person has to decide. Do not resolve it.
+        - Always remind the user that Unison checks facts, not meaning.
+        - You cannot change pages. When the user wants a fix, tell them to apply it in the Unison app, where they see a preview first.
+        - If an action reports an error or says the page is not linked, pass that on and stop.
+      conversationStarters:
+        - Is this page in sync with its translations?
+        - Which facts differ between this page and its translation?
+        - Why do these two pages disagree?
+      actions:
+        - check-translation
+        - list-mismatches
+        - explain-mismatch
+
+  rovo:mcp:
+    - key: unison-mcp
+      name: Unison
+      tools:
+        - check-translation
+        - list-mismatches
+        - explain-mismatch
+
+  function:
+    - key: resolver
+      handler: resolvers/index.handler
+    - key: byline-props
+      handler: byline.handler
+    - key: on-page-event
+      handler: trigger.handler
+    - key: check-worker
+      handler: worker.handler
+    - key: action-check
+      handler: actions.check
+    - key: action-list
+      handler: actions.list
+    - key: action-explain
+      handler: actions.explain
+
+resources:
+  - key: main
+    path: src/frontend/index.tsx
+
+permissions:
+  scopes:
+    - storage:app
+    - read:page:confluence
+    - write:page:confluence
+    - delete:page:confluence
+    - read:space:confluence
+    - read:confluence-content.summary
