@@ -1,37 +1,56 @@
 # Unison
 
-English says 30 days. German says 14 Tage. Both pages are live.
+[![tests](https://github.com/abhi-0404/unison-codegeist-2026/actions/workflows/test.yml/badge.svg)](https://github.com/abhi-0404/unison-codegeist-2026/actions/workflows/test.yml)
 
-Unison is a Forge app for Confluence. It compares the facts (numbers, dates, durations, prices, links, codes) in two language versions of a page, quotes both sides, shows which edit caused the difference, and helps a person fix it.
+**English says you have 30 days to appeal. German says 14. Both Confluence pages are live.**
+
+Unison is a Forge app for HR, legal and documentation teams that keep the same Confluence page in several languages. It finds the facts that disagree, quotes both pages, names the edit that caused it, and lets a person fix it. Translation apps can tell you a page is out of date. Unison tells you which fact differs.
+
+![The same rule on the English and the German page: 30 days against 14 Tage](docs/mismatch.png)
+
+It checks numbers, dates, durations, money, times, links, emails and codes in English, German, French and Spanish. Fixed rules decide every verdict. No AI model does.
 
 Testing it? Start with [JUDGES.md](JUDGES.md). Measured results are in [EVAL.md](EVAL.md). The open agent skill is [skill.md](skill.md). License: [MIT](LICENSE).
 
 ## Who it is for
 
-An HR operations lead who owns a handbook in several languages and reads only some of them. When the English page changes, nobody who reads one version reads the other. Unison does that comparison.
+An HR operations lead who owns a handbook in several languages and reads only some of them. They change a deadline on the English page. The German page keeps the old one, and an employee who reads only German has the wrong date. Unison compares the two pages and shows the difference.
 
 ## Why it matters
 
-Many employers must keep the same rules in more than one language, and the law already expects versions to drift.
+Many employers must keep staff rules in the local language, often beside a version in another language. Those versions drift.
 
 - **France:** Code du travail article L1321-6 requires internal rules, and any document that imposes obligations on staff, to be in French. Translations may sit alongside ([labour ministry regional page](https://normandie.dreets.gouv.fr/l-emploi-obligatoire-de-la-langue-francaise-dans-les-relations-de-travail)).
-- **Flanders, Belgium:** the language decree of 19 July 1973 requires Dutch for staff documents ([official text](https://codex.vlaanderen.be/PrintDocument.ashx?id=1000236)). Since 2014 a second-language employment contract is allowed, and the Dutch version prevails if the two differ ([law firm summary](https://lexgo.be/en/news-and-articles/2183-the-flemish-decree-on-the-use-of-languages-finally-amended)).
+- **Flanders, Belgium:** the language decree of 19 July 1973 requires Dutch for staff documents ([official text](https://codex.vlaanderen.be/PrintDocument.ashx?id=1000236)). Since 2014 a second-language employment contract is allowed in some cross-border cases, and the Dutch version prevails if the two differ ([law firm summary](https://lexgo.be/en/news-and-articles/2183-the-flemish-decree-on-the-use-of-languages-finally-amended)).
+- **Quebec:** employers must provide employment documents, such as the employee handbook, in French. Other language versions are allowed beside it ([Educaloi](https://educaloi.qc.ca/en/capsules/language-used-in-the-workplace-in-quebec/)).
 - **California:** in *Juarez v. Wash Depot Holdings* (Court of Appeal, 2018), the English and Spanish versions of one employee handbook said different things, and the court refused to enforce the employer's arbitration agreement ([opinion](https://www4.courts.ca.gov/opinions/archive/B282667.PDF)). That difference was in a legal clause, which Unison does not check. Unison is narrower: it flags the numbers, dates, deadlines, money and codes that disagree.
+- **Germany:** in June 2026 the Bavarian Supreme Regional Court looked at a contract whose German and Spanish versions disagreed on one clause, with nothing to say which version wins. It did not let the Spanish version win ([case digest](https://www.disarb.org/fileadmin/user_upload/Wissen/GAD/2026/GAD_2026-12_BayObLG_101_Sch_171-25_e.pdf)). Again a legal term, not a number.
 
-We found no published statistic on how often translated HR documents fall out of step, so we do not quote one.
+In a 2022 benchmark of documentation teams, 21% said they do not measure translation quality at all ([CIDM slides](https://infomanagementcenter.com/wp-content/uploads/2023/04/CIDM_Localization_Trends.pdf)). These are not HR teams, and the slides show no sample size.
+
+We found no court case about a mismatched number, and no published statistic on how often translated HR documents fall out of step, so we claim neither.
 
 ## What it does
 
 - **Link pages.** Mark a page as the original and link its translations, each with a language.
 - **Check a pair.** Unison reads both pages, lines up the matching blocks, and compares the facts inside them.
-- **Show the quotes.** Every result shows the exact text from both pages, side by side, with one verdict per fact.
+- **Show the quotes.** Each result puts the exact text of both pages side by side, with one verdict per fact. If a fact is only on one page, Unison says so.
 - **Find the cause.** Unison walks the page history and names the edit, the version and the editor.
-- **Suggest a fix.** For a fact that differs, Unison previews a one-value change on the translation. A person clicks Apply. Unison re-reads the page to confirm.
-- **Show status.** A byline item on each linked page says, for example, "2 facts differ" or "Agrees with 3 languages". It shows counts only, never a value from the other page.
-- **Overview.** A global page lists every linked set, worst first.
+- **Suggest a fix.** For a fact that differs, Unison can preview a one-value change on the translation. The preview warns that unpublished edits on that page may be lost. A person clicks Apply. Unison re-reads the page to confirm.
+- **Show status.** A byline item on each linked page says, for example, "2 facts differ" or "Agrees with 3 languages". If a page changed after the last check, it says "Out of date". It shows a short status or a count, never a value from the other page.
+- **Overview.** A global page lists up to 100 linked sets, worst first.
 - **Re-check on edit.** Editing a linked page queues a new check in the background.
 - **Rovo agent and MCP tools.** Three read-only actions: `check-translation`, `list-mismatches`, `explain-mismatch`.
 - **Sample handbook.** One click creates a handbook in four languages with planted problems. One click removes it.
+
+## See it
+
+Real screens of the live app on the sample handbook. The account name is covered.
+
+| | |
+|---|---|
+| ![The cause: English changed from 14 days to 30 days in version 2](docs/cause.png) | ![Fix preview, then change applied and confirmed](docs/fix.png) |
+| ![CANNOT TELL: 10 working days against 10 calendar days](docs/cannot-tell.png) | ![Overview of all linked pages, worst first](docs/overview.png) |
 
 ## The five verdicts
 
@@ -102,11 +121,12 @@ Scopes in `manifest.yml`:
 
 How data is handled:
 
-- **Pages are read as the current user.** Every resolver and action reads both pages with the viewer's permissions before showing anything from them.
+- **Pages are read as the current user.** Every screen and action reads the pages with the viewer's permissions before showing anything from them.
 - **Background re-checks run as the app** and may see pages a viewer cannot. Stored results hold page text, so they are filtered on every read by what the viewer can open.
 - **Writes are guarded.** Before a fix is written, Unison checks the page version, recomputes the fix on the server and reads the page back afterwards.
 - **No egress.** `manifest.yml` has no `permissions.external` block, so the app declares no outbound network access. Unison calls no LLM and no outside service.
-- **Storage only.** Data stays in Forge storage inside Atlassian.
+- **Storage.** Links, results and the fix log stay in Forge storage.
+- **MCP is the exception, and it is off by default.** If an admin turns the MCP tools on, the client a person connects receives the quotes that person is allowed to read.
 
 ## Languages
 
@@ -127,6 +147,11 @@ The benchmark method and results are in [EVAL.md](EVAL.md) and [bench/README.md]
 
 ## Known limits
 
+- Not read as facts: weekdays, a month without a day, fractions, "minus" written as a word, and whether a rate is per day, week or month. A difference there is not reported.
+- A person who accepts a false alarm can make a wrong edit. Read both quotes before you apply a fix. The page history keeps the old version.
+- A fix is written on the published text. Unpublished edits on the page may be lost, so publish them first. The dialog says this too.
+- Not tested: applying a fix to a page made in the old Confluence editor.
+
 Engine:
 
 - `1,000` on a German page gives CANNOT TELL.
@@ -136,7 +161,8 @@ Engine:
 
 App:
 
-- Page edit events can take up to 3 minutes to arrive, so a status can lag behind an edit. A result marked "Out of date" means a page changed after the last check.
+- Page edit events can take up to 3 minutes to arrive, so a status can lag behind an edit. A result marked "Out of date" means a page, or Unison itself, changed after the last check. Open the comparison and select "Check again".
+- The overview shows up to 100 linked sets. At most 200 findings are kept per pair, and the screen says when some are not listed.
 
 ## Project structure
 
