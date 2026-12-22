@@ -10,7 +10,7 @@ Unison is a Forge app for HR, legal and documentation teams that keep the same C
 
 It checks numbers, dates, durations, money, times, links, emails and codes in English, German, French and Spanish. Fixed rules decide every verdict. No AI model does.
 
-Testing it? Start with [JUDGES.md](JUDGES.md). Measured results are in [EVAL.md](EVAL.md). The open agent skill is [skill.md](skill.md). License: [MIT](LICENSE).
+Testing it? Start with [JUDGES.md](JUDGES.md). Measured results are in [EVAL.md](EVAL.md). The open agent skill is [skill.md](skill.md). Privacy: [PRIVACY.md](PRIVACY.md). License: [MIT](LICENSE).
 
 ## Who it is for
 
