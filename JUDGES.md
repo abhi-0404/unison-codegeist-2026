@@ -19,7 +19,7 @@ If you closed the message, find German under "Needs attention first" and select 
 
 ## Verified live
 
-Seen working on a real Confluence Cloud site on 22 Dec 2026, on the sample handbook, before the last update of that day:
+Seen working on a real Confluence Cloud site on 22 Dec 2026, on the sample handbook. The first steps were repeated on the production version at 22:03 IST: create the sample, open the German result, find the cause, apply the fix, and "All 16 facts agree". The other rows were seen earlier that day on the development version:
 
 | Step | What we saw |
 |---|---|
@@ -32,7 +32,7 @@ Seen working on a real Confluence Cloud site on 22 Dec 2026, on the sample handb
 | Not sure | Spanish: 10 working days against "10 días naturales" is CANNOT TELL |
 | Rovo agent | Quoted "21 days" and "30 Tage" from the two pages |
 
-Added in the last update and covered by automated tests: the "Out of date" status under the page title, and the warning about unpublished edits in the fix dialog.
+Also seen live: "Out of date" on old results in the overview after an app update, and the warning about unpublished edits in the fix dialog. "Out of date" under the page title is covered by automated tests only.
 
 Not tested live yet: a page that a second account cannot open (covered by automated tests only), and a call from an outside MCP client.
 
