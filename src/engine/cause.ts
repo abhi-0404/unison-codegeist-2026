@@ -15,6 +15,7 @@
  * The work cap counts dynamic programming cells, so it is deterministic (no clock).
  */
 import { align, alignCost } from './align';
+import { asClockTimes } from './clock';
 import { compare } from './compare';
 import type {
   AdfNode,
@@ -371,10 +372,12 @@ async function run(input: FindCauseInput, maxStates: number): Promise<Cause> {
   const evaluate = async (s: State): Promise<CheckOutput> => {
     if (prepare) {
       const [a, b] = [await prep('source', s.sourceVersion), await prep('target', s.targetVersion)];
-      const pairs = align(a.flat, b.flat, a.facts, b.facts);
-      const findings = compare(pairs, a.flat, b.flat, a.facts, b.facts, { source: source.locale.lang, target: target.locale.lang });
+      const sourceFacts = asClockTimes(a.facts, a.flat.blocks, source.locale.lang, b.facts);
+      const targetFacts = asClockTimes(b.facts, b.flat.blocks, target.locale.lang, a.facts);
+      const pairs = align(a.flat, b.flat, sourceFacts, targetFacts);
+      const findings = compare(pairs, a.flat, b.flat, sourceFacts, targetFacts, { source: source.locale.lang, target: target.locale.lang });
       work += alignCost(a.flat.blocks.length, b.flat.blocks.length) + a.flat.blocks.length + b.flat.blocks.length;
-      return { source: a.flat, target: b.flat, sourceFacts: a.facts, targetFacts: b.facts, findings };
+      return { source: a.flat, target: b.flat, sourceFacts, targetFacts, findings };
     }
     const [sa, ta] = [await load('source', s.sourceVersion), await load('target', s.targetVersion)];
     const out = await check!(sa, ta);

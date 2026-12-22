@@ -24,6 +24,7 @@
  * that moved further than the band are not paired by the grid. The leftover passes can
  * still pair them by shared facts, and otherwise they stay unpaired.
  */
+import { alphabetical, lineLabel, nameLevel, sortKey } from './labels';
 import type { AlignedPair, BlockKind, Fact, FlatDoc } from './types';
 
 /** A pair scoring below this is weak: its facts lead to CANNOT TELL. */
@@ -618,6 +619,117 @@ function movedBlocks(sFeats: Feat[], tFeats: Feat[], ss: Section, ts: Section): 
   return false;
 }
 
+/** Fewer lines than this are too often in alphabetical order by chance to say that they were sorted. */
+const SORT_MIN_LINES = 5;
+/** Fewer lines than this can have names that agree by chance, so names alone do not pair them here. */
+const NAMED_MIN_LINES = 4;
+/** And more than this cost too much to compare name by name. */
+const SORT_MAX_LINES = 300;
+
+/** A table row or list item as a set of facts. Currencies written with a shared sign count as one. */
+function rowFacts(facts: Fact[]): string[] | undefined {
+  if (facts.length === 0 || facts.some((f) => f.ambiguous)) return undefined;
+  return facts.map((f) => `${f.type}|${f.value}|${f.type === 'money' && /^(?:\$|USD|CAD|AUD|NZD|MXN|HKD|SGD)$/.test(f.unit ?? '') ? '$' : (f.unit ?? '')}`).sort();
+}
+
+/** Both rows hold something the other does not, at least twice over: one wrong value cannot turn one into the other. */
+function farApart(a: string[], b: string[]): boolean {
+  const left = [...b];
+  let only = 0;
+  for (const k of a) {
+    const i = left.indexOf(k);
+    if (i < 0) only++;
+    else left.splice(i, 1);
+  }
+  return Math.max(only, left.length) >= 2;
+}
+
+interface Pages {
+  source: FlatDoc;
+  target: FlatDoc;
+  sourceFacts: Fact[][];
+  targetFacts: Fact[][];
+  /** How often each set of facts stands on a row or item, per page. */
+  sourceSets: Map<string, number>;
+  targetSets: Map<string, number>;
+}
+
+function countSets(facts: Fact[][], doc: FlatDoc): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const b of doc.blocks) {
+    const set = b.kind === 'tableRow' || b.kind === 'listItem' ? rowFacts(facts[b.index] ?? []) : undefined;
+    if (set) bump(out, set.join(' '));
+  }
+  return out;
+}
+
+/**
+ * Rows or items of one section that are each other's only possible partner by their facts, so they can be paired
+ * wherever they stand. Position alone would call a list that was sorted again weak. Every line of the list needs
+ * its partner and equal facts must be unique on both pages. Beyond that every line of a list of four or more needs
+ * its name to agree, or the whole list was plainly sorted again (below) and at most one line lacks its own evidence.
+ * A name that points elsewhere forbids all of it.
+ */
+function sortedAgain(pages: Pages, ss: Section, ts: Section): [number, number][] {
+  const out: [number, number][] = [];
+  for (const kind of ['tableRow', 'listItem'] as const) {
+    const lines = (doc: FlatDoc, facts: Fact[][], sec: Section) =>
+      doc.blocks.slice(sec.start, sec.end).filter((b) => b.kind === kind && (facts[b.index]?.length ?? 0) > 0);
+    const sLines = lines(pages.source, pages.sourceFacts, ss);
+    const tLines = lines(pages.target, pages.targetFacts, ts);
+    // Names are compared line with line, so a very long list keeps the ordinary alignment.
+    if (sLines.length < 2 || tLines.length < 2 || sLines.length > SORT_MAX_LINES || tLines.length > SORT_MAX_LINES) continue;
+    const bySet = new Map<string, number>();
+    tLines.forEach((b, j) => {
+      const set = rowFacts(pages.targetFacts[b.index]!);
+      if (set) bySet.set(set.join(' '), j);
+    });
+    const found: [number, number][] = [];
+    sLines.forEach((b, i) => {
+      const set = rowFacts(pages.sourceFacts[b.index]!);
+      if (!set) return;
+      const key = set.join(' ');
+      const j = bySet.get(key);
+      if (j !== undefined && pages.sourceSets.get(key) === 1 && pages.targetSets.get(key) === 1) found.push([i, j]);
+    });
+    // Nothing moved: the ordinary alignment handles it.
+    if (found.every(([i, j]) => i === j)) continue;
+    const label = (b: FlatDoc['blocks'][number], facts: Fact[][]) => lineLabel(b, facts[b.index]!, facts[b.index]![0]!.type);
+    const sNames = sLines.map((b) => label(b, pages.sourceFacts));
+    const tNames = tLines.map((b) => label(b, pages.targetFacts));
+    // Sorted again: both lists stand in alphabetical order, every line has its partner, and no two lines are so
+    // alike that one wrong value could turn one into the other. Short lists are in order by chance.
+    const ordered = (doc: FlatDoc, facts: Fact[][], list: FlatDoc['blocks']) => {
+      const keys = list.map((b) => sortKey(b, facts[b.index]!));
+      return new Set(keys).size === keys.length && alphabetical(keys);
+    };
+    const sSets = sLines.map((b) => rowFacts(pages.sourceFacts[b.index]!) ?? []);
+    const whole =
+      found.length >= SORT_MIN_LINES &&
+      ordered(pages.source, pages.sourceFacts, sLines) &&
+      ordered(pages.target, pages.targetFacts, tLines);
+    // One name that points at another line than the facts do, and none of the matches is trusted.
+    const contradicted = found.some(([i, j]) => {
+      const own = nameLevel(sNames[i]!, tNames[j]!);
+      return (
+        tNames.some((n, x) => x !== j && nameLevel(sNames[i]!, n) >= 2 && nameLevel(sNames[i]!, n) > own) ||
+        sNames.some((n, x) => x !== i && nameLevel(n, tNames[j]!) >= 2 && nameLevel(n, tNames[j]!) > own)
+      );
+    });
+    if (contradicted) continue;
+    // All lines or none: a line left over would be paired by position among lines that moved, and called weak.
+    if (found.length !== sLines.length || found.length !== tLines.length) continue;
+    const unsure = found.filter(([i, j]) => {
+      const apart = whole && sSets.every((other, x) => x === i || farApart(sSets[i]!, other));
+      return !apart && (found.length < NAMED_MIN_LINES || nameLevel(sNames[i]!, tNames[j]!) < 2);
+    });
+    // One line without its own evidence has only one place left. With a single fact that is too little: one name
+    // on one line and a plain value on the other would settle a real swap.
+    if (unsure.length === 0 || (whole && unsure.length === 1 && sSets[unsure[0]![0]]!.length >= 2)) for (const [i, j] of found) out.push([sLines[i]!.index, tLines[j]!.index]);
+  }
+  return out;
+}
+
 /**
  * Align the blocks of one section pair. Returns true when both sections have the same number of
  * blocks in the same kind order: then structure wins, an off-diagonal pair is never strong, and a
@@ -630,6 +742,7 @@ function alignBlocksIn(
   ss: Section,
   ts: Section,
   forcedWeak: boolean,
+  pages: Pages,
 ): boolean {
   const n = ss.end - ss.start;
   const m = ts.end - ts.start;
@@ -637,7 +750,10 @@ function alignBlocksIn(
     blockScore(sFeats[ss.start + i]!, tFeats[ts.start + j]!, 1 - Math.abs(relPos(i, n) - relPos(j, m)));
   let sameStructure = n === m;
   for (let i = 0; sameStructure && i < n; i++) sameStructure = sFeats[ss.start + i]!.kind === tFeats[ts.start + i]!.kind;
-  if (sameStructure && n > 0) {
+  const resorted = forcedWeak ? [] : sortedAgain(pages, ss, ts);
+  const usedS = new Set(resorted.map(([s]) => s - ss.start));
+  const usedT = new Set(resorted.map(([, t]) => t - ts.start));
+  if (sameStructure && n > 0 && resorted.length === 0) {
     // Fast path and rule in one: the diagonal wins when every pair is plausible, has the same
     // kinds of facts and no block looks moved.
     let clear = true;
@@ -653,9 +769,11 @@ function alignBlocksIn(
     }
   }
   const matched = weightedLcs(n, m, (i, j) => {
+    if (usedS.has(i) || usedT.has(j)) return 0;
     const sc = score(i, j);
     return sc >= PAIR_FLOOR ? sc - PAIR_FLOOR + 1e-9 : 0;
   });
+  for (const [s, t] of resorted) setPair(r, s, t, Math.max(WEAK_THRESHOLD, score(s - ss.start, t - ts.start)), false);
   for (const [i, j] of matched) setPair(r, ss.start + i, ts.start + j, score(i, j), forcedWeak || (sameStructure && i !== j));
   return sameStructure;
 }
@@ -849,8 +967,16 @@ export function align(
   const sSecs = buildSections(source, sFeats, intern);
   const tSecs = buildSections(target, tFeats, intern);
   const secPairs = alignSections(sSecs, tSecs);
+  const pages: Pages = {
+    source,
+    target,
+    sourceFacts,
+    targetFacts,
+    sourceSets: countSets(sourceFacts, source),
+    targetSets: countSets(targetFacts, target),
+  };
   const sameStructure = secPairs.map((sp) =>
-    alignBlocksIn(r, sFeats, tFeats, sSecs[sp.s]!, tSecs[sp.t]!, sp.forcedWeak),
+    alignBlocksIn(r, sFeats, tFeats, sSecs[sp.s]!, tSecs[sp.t]!, sp.forcedWeak, pages),
   );
   mergePass(r, sFeats, tFeats, secPairs, sSecs);
   // A leftover pair is strong only inside one section pair that is not a same-shape section

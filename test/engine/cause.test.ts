@@ -396,11 +396,13 @@ test('item 9: 300 table rows and 50 versions are traced fast', async (tc) => {
     const other = prepare('target', await tgt.load(1));
     const pairs = align(cur.flat, other.flat, cur.facts, other.facts);
     const finding = compare(pairs, cur.flat, other.flat, cur.facts, other.facts).find((f) => f.verdict === 'DIFFERS')!;
-    const start = performance.now();
+    // CPU time, not wall-clock time: a busy machine must not fail this test.
+    const start = process.cpuUsage();
     const c = await findCause({ source: src, target: tgt, finding, prepare, maxStates: 60 });
-    const ms = performance.now() - start;
-    tc.diagnostic(`cause with ${n} rows and 50 versions: ${ms.toFixed(0)} ms`);
+    const used = process.cpuUsage(start);
+    const ms = (used.user + used.system) / 1000;
+    tc.diagnostic(`cause with ${n} rows and 50 versions: ${ms.toFixed(0)} ms CPU`);
     assert.deepEqual(c, { kind: 'found', side: 'source', version: 2, createdAt: day2(3), before: '99 days', after: '502 days' });
-    assert.ok(ms < 10_000, `took ${ms} ms`);
+    assert.ok(ms < 10_000, `took ${ms} ms CPU`);
   }
 });

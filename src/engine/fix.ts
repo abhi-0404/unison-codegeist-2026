@@ -6,10 +6,11 @@ import type { AdfNode, Finding, FlatDoc, SuggestedFix } from './types';
 
 /**
  * A fix exists only for a DIFFERS finding with the same type and unit, no ambiguity,
- * where the target quote lies inside one plain text span. Links and dates are never rewritten.
+ * where the target quote lies inside one plain text span. A date written as text can be rewritten; a date or card node,
+ * and the visible text of a link to an address, e-mail or code, are never rewritten.
  */
 export function suggestFix(finding: Finding, target: FlatDoc, newText: string): SuggestedFix | undefined {
-  if (finding.verdict !== 'DIFFERS') return undefined;
+  if (finding.verdict !== 'DIFFERS' || finding.noFix) return undefined;
   const s = finding.source;
   const t = finding.target;
   if (!s || !t) return undefined;

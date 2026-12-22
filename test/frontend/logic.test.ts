@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { LANGS, languageLabel, languageName, regionName } from '../../src/frontend/logic/languages';
 import { PROBLEM_VERDICTS, VERDICTS, VERDICT_STYLE, countFor, problemTotal, totalFacts, verdictMeaning } from '../../src/frontend/logic/verdicts';
 import { countsLine, pairHeadline, plural } from '../../src/frontend/logic/headline';
-import { agreeingFindings, filterProblems, problemFindings, quoteAria, sectionLabel, sortFindings, splitQuote } from '../../src/frontend/logic/findings';
+import { agreeingFindings, cutNotice, filterProblems, problemFindings, quoteAria, sectionLabel, sortFindings, splitQuote } from '../../src/frontend/logic/findings';
 import { ALL_ERROR_CODES, errorCopy, retryLabel } from '../../src/frontend/logic/errors';
 import { checkedText, formatDate, formatDateTime } from '../../src/frontend/logic/dates';
+import { FIX_DRAFT_WARNING, fixIntro } from '../../src/frontend/logic/states';
 import { counts, finding, quote } from './fixtures';
 
 test('language names are full names, and an unknown code is not hidden', () => {
@@ -175,4 +176,20 @@ test('Home shows the removal notice and offers forgetting only for a partial rem
   assert.match(home, /call\('forgetSample'/);
   assert.match(home, /open=\{confirmingForget\}[\s\S]*?onConfirm=\{forget\}/, 'forgetting runs only from the confirm button');
   assert.match(home, /onClick=\{\(\) => setConfirmingForget\(true\)\}/, 'the action opens the confirm, it does not forget directly');
+});
+
+test('a cut list of results is said in one plain line, a full list says nothing', () => {
+  const view = { findings: [finding('DIFFERS', 'a'), finding('CANNOT TELL', 'b'), finding('AGREES', 'c')], counts: counts({ differs: 250, cannotTell: 10, agrees: 1 }) };
+  assert.equal(cutNotice({ ...view, truncated: true }), 'Only 2 of 260 facts to review are listed here. Fix these, then check again to see the rest.');
+  assert.equal(cutNotice(view), undefined);
+});
+
+test('the fix preview warns about unpublished edits and does not promise more than the app controls', () => {
+  assert.equal(FIX_DRAFT_WARNING, 'Unpublished edits on this page may be lost. Publish them first. The page history keeps the old version.');
+  assert.doesNotMatch(fixIntro('German', false), /Nothing else on the page changes/);
+  assert.match(fixIntro('German', false), /German page.*not made until you select Apply/);
+  assert.match(fixIntro('German', true), /would replace one fact on the German page/);
+  const modal = readFileSync(new URL('../../src/frontend/ui/FixModal.tsx', import.meta.url), 'utf8');
+  assert.match(modal, /\{FIX_DRAFT_WARNING\}/);
+  assert.match(modal, /fixIntro\(target, readOnly\)/);
 });

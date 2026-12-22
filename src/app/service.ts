@@ -546,13 +546,19 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
     return new AppError('FIX_NOT_SAFE', 'Unison cannot make a safe change for this fact. Edit the page yourself.');
   }
 
+  /** Content that Confluence marks as unsupported. Writing the page back through the API may drop or change it. */
+  function holdsUnsupported(node: AdfNode): boolean {
+    if (/^(?:unsupported|confluenceUnsupported)/.test(node.type)) return true;
+    return node.content?.some(holdsUnsupported) ?? false;
+  }
+
   /** Recomputes the finding and its fix from pages the person just read. */
   function recompute(ctx: PairCtx, key: unknown) {
     const analysis = analyse(ctx);
     const finding: Finding | undefined = findByKey(analysis, String(key));
     if (!finding) throw pageChanged();
     const fix = engine.fix(finding, analysis.target, ctx.targetLoc);
-    if (!fix || !finding.target) throw notSafe();
+    if (!fix || !finding.target || holdsUnsupported(ctx.target.adf as AdfNode)) throw notSafe();
     return { analysis, finding, fix, targetRef: finding.target };
   }
 
@@ -989,6 +995,10 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
       const results = (
         await Promise.all(readable.map((t) => store.get<StoredResult>(keys.result(rec.sourceId, t.pageId))))
       ).filter((r): r is StoredResult => r !== undefined);
+      // A page changed after the check and the new check is not done yet (or its event was lost): never show the
+      // old answer as current.
+      const source = pages.get(rec.sourceId) as RemotePage;
+      if (results.some((r) => !isCurrent(r, source, pages.get(r.targetId) as RemotePage))) return { title: 'Out of date', tooltip };
       return { title: bylineTitle(readable.length, results, id === rec.sourceId ? undefined : LANG_NAME[rec.source.lang]), tooltip };
     } catch {
       console.warn('unison: byline failed');

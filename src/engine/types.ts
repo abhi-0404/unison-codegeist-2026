@@ -119,6 +119,8 @@ export interface Finding {
   target?: FactRef;
   /** Short plain-English reason, always set for CANNOT TELL. */
   reason?: string;
+  /** Set on a DIFFERS whose lines may have moved: writing the other value here could break a correct page. */
+  noFix?: boolean;
 }
 
 /** A pair of aligned blocks. One side is undefined when the block has no partner. */

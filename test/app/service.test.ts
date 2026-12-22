@@ -396,6 +396,21 @@ describe('preview and apply fix', () => {
     failed(await w.svc.previewFix({ ...at, key: 'nonsense' }), 'PAGE_CHANGED');
   });
 
+  it('refuses a fix on a page with content Confluence marks as unsupported, and writes nothing', async () => {
+    for (const type of ['unsupportedBlock', 'confluenceUnsupportedBlock', 'confluenceUnsupportedInline']) {
+      const w = world();
+      const body = page(DE);
+      const odd = { type, attrs: { originalValue: {} } };
+      body.content!.push(type.endsWith('Inline') ? { type: 'paragraph', content: [odd] } : odd);
+      w.site.edit(w.de, body);
+      await link(w);
+      const { at } = await firstProblem(w);
+      failed(await w.svc.previewFix(at), 'FIX_NOT_SAFE');
+      failed(await w.svc.applyFix({ ...at, newText: '30 Tage' }), 'FIX_NOT_SAFE');
+      assert.equal(w.site.writes, 0, type);
+    }
+  });
+
   it('reports confirmed false when the read-back does not hold the change', async () => {
     const w = world();
     await link(w);

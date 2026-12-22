@@ -74,6 +74,8 @@ export interface PairView {
   target: PageRef;
   findings: FindingView[];
   counts: Counts;
+  /** Set when more facts need review than `findings` holds (storage limit). The counts are complete. */
+  truncated?: boolean;
   /** Content the engine does not read, such as macros and images. */
   notChecked: { source: string[]; target: string[] };
   checkedAt: string;

@@ -26,7 +26,7 @@ import {
   type UnitKey,
 } from './lexicon';
 import type { Amb, NumTok } from './numtokens';
-import { foldWord } from './numwords';
+import { foldWord, numberWords } from './numwords';
 import { dayPartAfter } from './times';
 import type { Profile } from './profile';
 import { hyphenWordEnd, isClaimed, isDigit, isGap, isLetter, letterEnd, type Mask, wordBefore } from './scan';
@@ -241,6 +241,12 @@ const SECOND_TRAIL: Record<'fr' | 'es', Set<string>> = {
   fr: new Set(['pour', 'de', 'd', 'avant', 'après', 'apres', 'par', 'et', 'ou', 'à', 'a', 'sur', 'dans', 'puis', 'seulement', 'maximum', 'minimum', 'environ', 'près', 'pres', 'plus', 'moins', 'sans', 'entre', 'chaque']),
   es: new Set(['para', 'de', 'antes', 'después', 'despues', 'por', 'y', 'o', 'a', 'en', 'sobre', 'solo', 'máximo', 'maximo', 'mínimo', 'minimo', 'cada', 'sin', 'entre']),
 };
+
+/** Words after 'a second' that keep it a length of time: 'within a second of', 'a second or two', 'a second delay'. */
+const EN_SECOND_TRAIL = new Set(['or', 'of', 'later', 'after', 'before', 'at', 'to', 'for', 'and', 'per', 'in', 'on', 'from', 'delay', 'pause', 'timeout', 'interval', 'window']);
+
+/** 'between 8 and 18 Uhr': the two words around a range of clock times. */
+const BETWEEN: Record<Lang, [string, string]> = { en: ['between', 'and'], de: ['zwischen', 'und'], fr: ['entre', 'et'], es: ['entre', 'y'] };
 
 /** Words right after 'N heures' that make it a length of time: 20 heures par mois, 4 horas por semana. */
 const DURATION_TRAIL: Record<Lang, Set<string>> = {
@@ -551,6 +557,11 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
         const next = nextWordAt(ua.end);
         if (next !== '' && !SECOND_TRAIL[lang].has(next)) return drop;
       }
+      // 'a second review' is another review.
+      if (t.word?.article === true && lang === 'en' && unit.key === 'second' && !unit.abbr) {
+        const next = nextWordAt(ua.end);
+        if (next !== '' && !EN_SECOND_TRAIL.has(next)) return drop;
+      }
       const q: Q = { kind: 'duration', qs: t.start, qe: ua.end, unit, form };
       if (unit.key === 'hour' && form.timeAmb === true) {
         const hm = minutesAfter(ua.end, true);
@@ -636,12 +647,33 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
     }
   };
 
+  /**
+   * 'eine Million', 'one million', 'un millón' say 1 million. Not a part of one ('half a million'), not more than one
+   * ('un million et demi', 'eine Million fünfhunderttausend') and not 'thanks a million'.
+   */
+  const PART_OF = /(?:(?:half|quarters?|thirds?|fifths?|tenths?) of|(?:quart|tiers|moiti\u00e9|dixi\u00e8me) d['\u2019]|(?:mitad|cuarto|tercio|d\u00e9cima) de|(?:Viertel|Drittel|H\u00e4lfte|Zehntel) von)[ \u00a0]*$/i;
+  const isOneMillion = (t: NumTok, q: Q): boolean => {
+    if (q.kind !== 'mult' || q.mult === undefined || q.mult.exp < 6) return false;
+    if (/^(?:half|quarter|third|thanks|thank)$/.test(wordBefore(text, t.start))) return false;
+    // 'a quarter of a million' is a share, 'a population of one million' is not.
+    if (PART_OF.test(text.slice(Math.max(0, t.start - 24), t.start))) return false;
+    const next = /^[ \u00a0](\p{L}+|\d)/u.exec(text.slice(q.qe, q.qe + 40))?.[1]?.toLowerCase();
+    if (next === undefined) return true;
+    if (/^(?:\d|and|und|et|y)$|hundert|tausend|(?:cient|nient)[oa]s$|^(?:cien|hundred|thousand|mil|mille|cent)$/.test(next)) return false;
+    const n = numberWords(lang).get(next);
+    return n === undefined || n.one === true;
+  };
+
   const gate = (t: NumTok, q: Q): boolean => {
     if (q.kind === 'drop') return false;
     const w = t.word;
     if (w === undefined) return true;
-    if (w.article) return q.kind === 'duration';
-    if (w.one) return q.kind === 'duration' || q.kind === 'money' || (q.kind === 'percent' && lang === 'en');
+    // The rest of a written number: 'un million deux cent mille'. Reading 200 000 alone would offer a fix that breaks the number.
+    if (/(?:^|[^\p{L}])(?:mill?ions?|mill\u00f3n|millones|millionen|billions?|milliarden?|milliards?)[ \u00a0](?:(?:and|und|et|y)[ \u00a0])?$/iu.test(text.slice(Math.max(0, t.start - 24), t.start))) return false;
+    if (w.article) return q.kind === 'duration' || isOneMillion(t, q);
+    if (w.one) return q.kind === 'duration' || q.kind === 'money' || (q.kind === 'percent' && lang === 'en') || isOneMillion(t, q);
+    // Spanish has no word for a billion: 'mil millones'.
+    if (w.careful && lang === 'es' && t.value.toString() === '1000' && q.kind === 'mult' && q.mult?.exp === 6) return true;
     if (w.careful) return q.kind !== 'plain' && q.kind !== 'ordinal' && q.kind !== 'mult';
     return true;
   };
@@ -681,7 +713,9 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
     let q = own[i] as Q;
     const next = toks[i + 1];
     const nextQ = own[i + 1];
-    if (q.kind === 'plain' && next !== undefined && nextQ !== undefined && rangeSep(t, next)) {
+    // Only clock times take the unit across 'between ... and': two amounts joined by 'and' need not share one.
+    const between = next !== undefined && nextQ?.kind === 'time' && wordBefore(text, t.start) === BETWEEN[lang][0] && text.slice(t.end, next.start).trim().toLowerCase() === BETWEEN[lang][1];
+    if (q.kind === 'plain' && next !== undefined && nextQ !== undefined && (between || rangeSep(t, next))) {
       const sharing = nextQ.kind === 'money' && nextQ.cur?.where === 'prefix' ? undefined : inherit(nextQ, t, next);
       if (sharing !== undefined) q = sharing;
     }

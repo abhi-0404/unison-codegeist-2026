@@ -1,6 +1,6 @@
 import type { Verdict } from '../../engine/types';
-import type { FindingView, Quote } from '../../app/contract';
-import { VERDICTS } from './verdicts';
+import type { FindingView, PairView, Quote } from '../../app/contract';
+import { VERDICTS, problemTotal } from './verdicts';
 
 const RANK: Record<Verdict, number> = Object.fromEntries(VERDICTS.map((v, i) => [v, i])) as Record<Verdict, number>;
 
@@ -25,6 +25,12 @@ export type VerdictFilter = 'ALL' | Exclude<Verdict, 'AGREES'>;
 /** Filters a list of problems. 'ALL' keeps every problem. */
 export function filterProblems(problems: readonly FindingView[], filter: VerdictFilter): FindingView[] {
   return filter === 'ALL' ? [...problems] : problems.filter((f) => f.verdict === filter);
+}
+
+/** One plain line for a result whose list was cut, or nothing. */
+export function cutNotice(pair: Pick<PairView, 'findings' | 'counts' | 'truncated'>): string | undefined {
+  if (!pair.truncated) return undefined;
+  return `Only ${problemFindings(pair.findings).length} of ${problemTotal(pair.counts)} facts to review are listed here. Fix these, then check again to see the rest.`;
 }
 
 /** Headings above a finding, as one line. */

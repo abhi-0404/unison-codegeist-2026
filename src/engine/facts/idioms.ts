@@ -78,13 +78,18 @@ const PHRASES: Record<Lang, Phrase[]> = {
   ],
 };
 
-/** Ordinal words before a quarter of the year: tercer trimestre, troisieme trimestre, dritte Quartal. */
+/**
+ * Ordinal words before a quarter of the year: third quarter, tercer trimestre, troisieme trimestre, dritte Quartal.
+ * In English a quarter is also a share ('the first quarter of attendees'), an hour and a round ('quarter-final').
+ */
 const QUARTER_ORDINALS: Partial<Record<Lang, RegExp>> = {
-  de: rx(`${B}(erste|zweite|dritte|vierte)[nrms]? quartal${E}`),
+  en: rx(`${B}(first|second|third|fourth)[ -]quarter${E}(?![- ](?:hour|final))(?!-)(?! of (?!(?:(?:the|each|every) )?(?:\\d{4}|year|financial year|fiscal year)))`),
+  de: rx(`${B}(erste|zweite|dritte|vierte)[nrms]? quartal(?:s|es)?${E}`),
   fr: rx(`${B}(premier|première|premiere|deuxième|deuxieme|second|seconde|troisième|troisieme|quatrième|quatrieme) trimestre${E}`),
   es: rx(`${B}(primer|primero|segundo|tercer|tercero|cuarto) trimestre${E}`),
 };
 const ORDINAL_VALUE: Record<string, number> = {
+  first: 1, third: 3, fourth: 4,
   erste: 1, zweite: 2, dritte: 3, vierte: 4,
   premier: 1, première: 1, premiere: 1, deuxième: 2, deuxieme: 2, second: 2, seconde: 2, troisième: 3, troisieme: 3, quatrième: 4, quatrieme: 4,
   primer: 1, primero: 1, segundo: 2, tercer: 3, tercero: 3, cuarto: 4,

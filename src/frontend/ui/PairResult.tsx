@@ -3,7 +3,7 @@ import { Button, Heading, Inline, Link, LoadingButton, SectionMessage, Stack, Te
 import type { FindingView, FixResult, PairView } from '../../app/contract';
 import { useEnv } from '../env';
 import { checkedText } from '../logic/dates';
-import { agreeingFindings, filterProblems, problemFindings, type VerdictFilter } from '../logic/findings';
+import { agreeingFindings, cutNotice, filterProblems, problemFindings, type VerdictFilter } from '../logic/findings';
 import { pairHeadline } from '../logic/headline';
 import { languageName } from '../logic/languages';
 import { describeNotChecked, hasNotChecked, listText } from '../logic/notchecked';
@@ -40,6 +40,7 @@ export function PairResult({ pair, onPairChange, onRecheck, rechecking }: Props)
   const kinds = PROBLEM_VERDICTS.filter((v) => countFor(pair.counts, v) > 0);
   const activeFilter: VerdictFilter = filter !== 'ALL' && !kinds.includes(filter) ? 'ALL' : filter;
   const visible = filterProblems(problems, activeFilter);
+  const cut = cutNotice(pair);
   const skipped = {
     source: describeNotChecked(pair.notChecked.source),
     target: describeNotChecked(pair.notChecked.target),
@@ -113,6 +114,7 @@ export function PairResult({ pair, onPairChange, onRecheck, rechecking }: Props)
       {problems.length > 0 ? (
         <Stack space="space.150">
           <Heading as="h2" size="medium">Facts to review</Heading>
+          {cut ? <Text>{cut}</Text> : null}
           {kinds.length > 1 ? (
             <Inline space="space.100" shouldWrap>
               <Button appearance="subtle" isSelected={activeFilter === 'ALL'} onClick={() => setFilter('ALL')}>

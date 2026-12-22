@@ -7,6 +7,8 @@
  */
 import { bridgeRanges } from './bridge';
 import { bridgeWords, type Window } from './bridgewords';
+import { dayPartAfter, hoursInPart } from './facts/times';
+import { alphabetical, lineLabel, matchLines, nameLevel, sortKey } from './labels';
 import { ageCueBefore, asDuration, sameUnitFamily, unitWordAfter, yearsWritten } from './equiv';
 import type { AlignedPair, Block, Fact, FactRef, FactType, Finding, FlatDoc, Lang, Verdict } from './types';
 
@@ -160,9 +162,16 @@ function maybeSameCurrency(x: string | undefined, y: string | undefined): boolea
   return (SHARED_SYMBOLS[x]?.includes(y) ?? false) || (SHARED_SYMBOLS[y]?.includes(x) ?? false);
 }
 
-function pairLeftover(s: FactRef, t: FactRef): Finding {
+function pairLeftover(s: FactRef, t: FactRef, texts: PairTexts): Finding {
   const a = s.fact;
   const b = t.fact;
+  // 5 km against 5000 m may be a conversion and 23 kg against 23 Pfund a mistake: a person decides, and no fix is offered.
+  if (measureClash(s, t, texts)) {
+    // No fix: the number is the same, so the mistake is in the unit, which a fix does not rewrite.
+    if (sameNumberOtherSize(s, t, texts)) return { ...finding('DIFFERS', a.type, s, t), noFix: true, reason: 'The same number stands with another unit.' };
+    return cannotTell(s, t, 'The units after these numbers differ, so the values cannot be compared exactly.');
+  }
+  if (twelveHoursApart(a, b)) return cannotTell(s, t, "A time with o'clock does not say morning or evening.");
   if (a.unit !== b.unit && durationsCannotMatch(a, b)) return finding('DIFFERS', a.type, s, t);
   // Two different currencies are never the same amount; only '$' against one named dollar is unknown.
   if (a.unit !== b.unit && a.type === 'money' && b.type === 'money' && !maybeSameCurrency(a.unit, b.unit)) return finding('DIFFERS', a.type, s, t);
@@ -195,12 +204,15 @@ const YEAR_CUES = new Set([
 ]);
 
 /**
- * Kind of a plain number: a reference to a part of the document, a year, or an ordinary number (''). A natural
+ * Kind of a plain number: a reference to a part of the document, a year, its measurement unit, or an ordinary number (''). A natural
  * reordering of different kinds ('Section 3 ... since 2019' against 'Abschnitt 3 ... seit 2019 ... 12') is not a swap.
  */
-function numberKind(ref: FactRef, blocks: Block[]): string {
+function numberKind(ref: FactRef, blocks: Block[], lang: Lang | undefined): string {
   const f = ref.fact;
   if (f.type !== 'number' || f.unit !== undefined || f.ambiguous) return '';
+  // '5 kg for 5 km' against 'sur 5 km, portez 5 kg' is no swap.
+  const measure = lang === undefined ? undefined : measureAfter(ref, blocks, lang);
+  if (measure !== undefined) return measure;
   const text = blocks[ref.blockIndex]?.text ?? '';
   const m = /([\p{L}\u00a7]+)\.?[ \u00a0]*$/u.exec(text.slice(Math.max(0, f.start - 24), f.start));
   const word = m?.[1]?.toLowerCase() ?? '';
@@ -225,8 +237,8 @@ function flagReordered(done: Finding[], texts: PairTexts): Finding[] {
   const reasons = new Map<Finding, string>();
   for (const f of done) {
     if ((f.verdict !== 'AGREES' && f.verdict !== 'DIFFERS') || !f.source || !f.target) continue;
-    const src = numberKind(f.source, texts.source);
-    const tgt = numberKind(f.target, texts.target);
+    const src = numberKind(f.source, texts.source, texts.sourceLang);
+    const tgt = numberKind(f.target, texts.target, texts.targetLang);
     const k = `${f.type}|${f.source.fact.unit ?? ''}`;
     const list = byType.get(k);
     if (list) list.push({ f, src, tgt });
@@ -304,6 +316,126 @@ function plainAgainstDuration(plain: FactRef, plainSide: 'source' | 'target', ty
   return x.value === typed.value ? 'cannot' : undefined;
 }
 
+/** Measurement units written after a plain number. Words that mean the same unit share a name. */
+const MEASURES: [string, RegExp][] = [
+  ['kg', /^(?:kg|[Kk]ilos?|[Kk]ilogramm?e?s?|[Kk]ilogramos?)$/],
+  ['g', /^(?:g|[Gg]rams?|[Gg]ramm|[Gg]rammes?|[Gg]ramos?)$/],
+  ['lb', /^(?:lbs?|pounds?|livres?|libras?)$/],
+  // A German Pfund is 500 g and not a pound of 454 g.
+  ['pfund', /^Pfund$/],
+  ['km', /^(?:km|[Kk]ilomet(?:er|re)n?s?|[Kk]ilom\u00e8tres?|[Kk]il\u00f3metros?)$/],
+  ['mile', /^(?:mph|[Mm]iles?|Meilen?|[Mm]illas?)$/],
+  ['m', /^(?:m|[Mm]et(?:er|re)n?s?|m\u00e8tres?|[Mm]etros?)$/],
+  ['cm', /^cm$/],
+  ['mm', /^mm$/],
+  ['kB', /^(?:kB|KB|kb)$/],
+  ['MB', /^(?:MB|mb)$/],
+  ['GB', /^(?:GB|gb)$/],
+  ['TB', /^TB$/],
+];
+/** French bytes are octets. Only French, and only with a capital: 'to', 'go' and 'mo' are words elsewhere. */
+const FRENCH_MEASURES: [string, RegExp][] = [
+  ['kB', /^Ko$/],
+  ['MB', /^Mo$/],
+  ['GB', /^Go$/],
+  ['TB', /^To$/],
+];
+/** Spanish 'miles' are thousands, not miles. */
+const NOT_A_MEASURE: Partial<Record<Lang, RegExp>> = { es: /^miles$/i };
+
+/** The measurement unit right after a plain number, or undefined. */
+function measureAfter(ref: FactRef, blocks: Block[], lang: Lang): string | undefined {
+  if (ref.fact.type !== 'number' || ref.fact.unit !== undefined) return undefined;
+  const m = /^[ \u00a0\u202f]?(\p{L}+)([\u00b2\u00b3]|[23](?!\d)|[ \u00a0](?:carr\u00e9e?s?|cuadrad[oa]s?|cubes?|c\u00fabic[oa]s?)(?!\p{L}))?/u.exec((blocks[ref.blockIndex]?.text ?? '').slice(ref.fact.end, ref.fact.end + 36));
+  if (m === null) return undefined;
+  const word = m[1] as string;
+  if (NOT_A_MEASURE[lang]?.test(word)) return undefined;
+  const hit = MEASURES.find(([, re]) => re.test(word)) ?? (lang === 'fr' ? FRENCH_MEASURES.find(([, re]) => re.test(word)) : undefined);
+  // A square or cube unit is another unit: 40 m\u00b2 is not 40 m.
+  if (hit === undefined) return undefined;
+  const power = m[2] ?? '';
+  return hit[0] + (power === '' ? '' : /[\u00b33]|c[u\u00fa]b/.test(power) ? '3' : '2');
+}
+
+/** The size of each measurement unit in the smallest unit of its kind, to tell a slip from a possible conversion. */
+const UNIT_SIZES: Record<string, [kind: string, size: number]> = {
+  g: ['mass', 1], lb: ['mass', 453.59237], pfund: ['mass', 500], kg: ['mass', 1000],
+  mm: ['length', 0.001], cm: ['length', 0.01], m: ['length', 1], km: ['length', 1000], mile: ['length', 1609.344],
+  kB: ['data', 1e3], MB: ['data', 1e6], GB: ['data', 1e9], TB: ['data', 1e12],
+};
+
+/**
+ * The same number in two units of one kind that are far apart ('250 MB' and '250 GB', '90 km' and '90 miles') cannot
+ * be a conversion, so the quantities differ. A pound against a German Pfund is too close to say.
+ */
+function sameNumberOtherSize(a: FactRef, b: FactRef, texts: PairTexts): boolean {
+  if (a.fact.value !== b.fact.value || Number(a.fact.value) === 0) return false;
+  const x = UNIT_SIZES[measureAfter(a, texts.source, texts.sourceLang!) ?? ''];
+  const y = UNIT_SIZES[measureAfter(b, texts.target, texts.targetLang!) ?? ''];
+  return x !== undefined && y !== undefined && x[0] === y[0] && Math.max(x[1], y[1]) / Math.min(x[1], y[1]) >= 1.5;
+}
+
+/** Both numbers name a measurement unit and the units differ. */
+function measureClash(a: FactRef, b: FactRef, texts: PairTexts): boolean {
+  const { sourceLang, targetLang } = texts;
+  if (sourceLang === undefined || targetLang === undefined) return false;
+  const x = measureAfter(a, texts.source, sourceLang);
+  const y = measureAfter(b, texts.target, targetLang);
+  return x !== undefined && y !== undefined && x !== y;
+}
+
+const OCLOCK = /o['\u2019]clock$/i;
+const OCLOCK_AFTER = /^[ \u00a0]o['\u2019]clock(?![\p{L}])/iu;
+/** Words that put an o'clock in the second half of the day, wherever they stand in the block. */
+const LATE_WORDS = /(?<!\p{L})(?:afternoons?|evenings?|(?:over|to)?nights?|nightly)(?!\p{L})/iu;
+
+/** 10 o'clock against 22:00 may be the same hour of the evening. */
+function twelveHoursApart(a: Fact, b: Fact): boolean {
+  if (a.type !== 'time' || b.type !== 'time' || !(OCLOCK.test(a.quote) || OCLOCK.test(b.quote))) return false;
+  return a.value.slice(3) === b.value.slice(3) && Math.abs(Number(a.value.slice(0, 2)) - Number(b.value.slice(0, 2))) === 12;
+}
+
+/** The hours of the day that 'N o'clock' and the words after it can name. Empty when no words narrow it down. */
+function oclockHours(hour: number, rest: string): number[] {
+  const word = /^[ \u00a0](?:(noon|midday)|(midnight)|([ap])\.?m\b)/i.exec(rest);
+  if (word !== null) {
+    if (word[3] === undefined) return [word[1] !== undefined ? 12 : 0];
+    return [(hour % 12) + (word[3].toLowerCase() === 'p' ? 12 : 0)];
+  }
+  const part = dayPartAfter(rest, 0, 'en');
+  return part === undefined ? [] : hoursInPart(hour, part.part);
+}
+
+/** English writes '10 o'clock' where the other languages write a clock time: 10 Uhr, 10 heures, las 10 horas. */
+function bridgeOclock(a: Side[], b: Side[], aBlocks: Block[], aIsSource: boolean): Finding[] {
+  const out: Finding[] = [];
+  for (const x of a) {
+    const f = x.ref.fact;
+    if (x.used || f.type !== 'number' || f.unit !== undefined || f.ambiguous) continue;
+    const after = (aBlocks[x.ref.blockIndex]?.text ?? '').slice(f.end);
+    const oclock = OCLOCK_AFTER.exec(after);
+    if (oclock === null) continue;
+    const hour = Number(f.value);
+    if (!Number.isInteger(hour) || hour < 1 || hour > 12) continue;
+    const at = (h: number) => (o: Side): boolean => !o.used && o.ref.fact.type === 'time' && !o.ref.fact.ambiguous && o.ref.fact.value === `${String(h % 24).padStart(2, '0')}:00`;
+    // Words such as 'in the evening' settle the hour. Without them the plain hour agrees and 12 hours later is unsure.
+    const named = oclockHours(hour, after.slice(oclock[0].length));
+    let same = named.length > 1 ? undefined : b.find(at(named[0] ?? hour));
+    let y = same ?? (named.length === 0 ? b.find(at(hour + 12)) : named.length > 1 ? (b.find(at(named[0]!)) ?? b.find(at(named[1]!))) : undefined);
+    // 'In the evening we open at 9 o'clock' against 9 Uhr: unless the words next to it say morning, the plain hour is unsure.
+    if (LATE_WORDS.test(aBlocks[x.ref.blockIndex]?.text ?? '') && !(named.length === 1 && named[0] === hour)) {
+      if (same?.ref.fact.value === `${String(hour).padStart(2, '0')}:00`) same = undefined;
+      y ??= b.find(at(hour));
+    }
+    if (y === undefined) continue;
+    x.used = true;
+    y.used = true;
+    const [s, t] = aIsSource ? [x.ref, y.ref] : [y.ref, x.ref];
+    out.push(same ? finding('AGREES', 'time', s, t) : cannotTell(s, t, "A time with o'clock does not say morning or evening."));
+  }
+  return out;
+}
+
 function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts, win?: PairWindows): PairResult {
   const res: PairResult = { done: [], missing: [], extra: [] };
   if (sRefs.length === 0 && tRefs.length === 0) return res;
@@ -311,7 +443,7 @@ function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts, win?:
     // Fast path for the common case of one fact on each side.
     const x = sRefs[0]!;
     const y = tRefs[0]!;
-    if (!x.fact.ambiguous && !y.fact.ambiguous && keyOf(x.fact) === keyOf(y.fact) && !unitClash(x, y, texts)) {
+    if (!x.fact.ambiguous && !y.fact.ambiguous && keyOf(x.fact) === keyOf(y.fact) && !unitClash(x, y, texts) && !measureClash(x, y, texts)) {
       res.done.push(finding('AGREES', x.fact.type, x, y));
       return res;
     }
@@ -331,7 +463,7 @@ function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts, win?:
   for (const s of S) {
     if (s.ref.fact.ambiguous) continue;
     const list = byKey.get(keyOf(s.ref.fact));
-    const t = list?.find((x) => !x.used && !unitClash(s.ref, x.ref, texts));
+    const t = list?.find((x) => !x.used && !unitClash(s.ref, x.ref, texts) && !measureClash(s.ref, x.ref, texts));
     if (t) {
       s.used = true;
       t.used = true;
@@ -376,6 +508,8 @@ function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts, win?:
 
   // 2b. Ranges of plain numbers against ranges of times or dates: 9-17 against 9 bis 17 Uhr.
   res.done.push(...bridgeRanges(S, T, texts.source, texts.target, finding));
+
+  res.done.push(...bridgeOclock(S, T, texts.source, true), ...bridgeOclock(T, S, texts.target, false));
 
   // 3. A plain number against a value with a unit, such as 30 against 30 days.
   const plainVsTyped = (a: Side[], b: Side[], aIsSource: boolean): void => {
@@ -429,7 +563,7 @@ function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts, win?:
         const y = tu[i]!;
         x.used = true;
         y.used = true;
-        res.done.push(pairLeftover(x.ref, y.ref));
+        res.done.push(pairLeftover(x.ref, y.ref, texts));
       });
     }
     ls = ls.filter((x) => !x.used);
@@ -439,7 +573,7 @@ function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts, win?:
     } else if (lt.length === 0) {
       for (const x of ls) res.missing.push(finding('MISSING', type, x.ref, undefined));
     } else if (ls.length === lt.length) {
-      ls.forEach((x, i) => res.done.push(pairLeftover(x.ref, lt[i]!.ref)));
+      ls.forEach((x, i) => res.done.push(pairLeftover(x.ref, lt[i]!.ref, texts)));
     } else {
       const reason = `${ls.length} value(s) in the source and ${lt.length} in the translation of this kind differ, and which belongs to which is a guess.`;
       const n = Math.min(ls.length, lt.length);
@@ -514,6 +648,340 @@ const WEAK_REASON = 'The alignment of these blocks is weak, so they may not belo
 
 function refsOf(blockIndex: number, facts: Fact[][]): FactRef[] {
   return (facts[blockIndex] ?? []).map((fact) => ({ blockIndex, fact }));
+}
+
+/** The findings whose values only trade places among each other: each value is as often on the source side as on the target side. */
+function tradedPlaces(findings: Finding[]): Finding[] {
+  const from = (f: Finding): string => f.source!.fact.value;
+  const to = (f: Finding): string => f.target!.fact.value;
+  // First drop every value that the other side does not have at all, so one changed value does not spoil the rest.
+  let g = findings;
+  for (let before = -1; before !== g.length; ) {
+    before = g.length;
+    const sources = new Set(g.map(from));
+    const targets = new Set(g.map(to));
+    g = g.filter((f) => targets.has(from(f)) && sources.has(to(f)));
+  }
+  for (let before = -1; before !== g.length; ) {
+    before = g.length;
+    const balance = new Map<string, number>();
+    for (const f of g) {
+      balance.set(from(f), (balance.get(from(f)) ?? 0) + 1);
+      balance.set(to(f), (balance.get(to(f)) ?? 0) - 1);
+    }
+    g = g.filter((f) => balance.get(from(f)) === 0 && balance.get(to(f)) === 0);
+  }
+  return g;
+}
+
+const SORTED_REASON = 'The same values stand in a different order, so the list or table may only be sorted differently.';
+const MOVED_REASON = 'This value also stands on another line, so the lines may have moved. No fix is offered.';
+const MATCHED_REASON = 'The lines stand in another order, so they were matched by their names.';
+
+/** One line of the source with the line of the translation that the alignment paired with it, for one kind of fact. */
+interface Line {
+  source: number;
+  target: number;
+  findings: Finding[];
+  /** False when the facts of the line cannot all be moved to another line: a fact without a partner, a weak pair. */
+  whole: boolean;
+}
+
+/** What flagPermuted needs to read the lines of both pages. */
+interface Pages {
+  source: FlatDoc;
+  target: FlatDoc;
+  sourceFacts: Fact[][];
+  targetFacts: Fact[][];
+  texts: PairTexts;
+}
+
+/** The findings of one section, block kind and type, line by line. Lines with a partner on both sides only. */
+function linesOf(findings: Finding[], extra: Set<string>): Line[] {
+  const lines = new Map<number, Line>();
+  const partial = new Set<number>();
+  for (const f of findings) {
+    if (!f.source || !f.target) {
+      if (f.source) partial.add(f.source.blockIndex);
+      continue;
+    }
+    const at = f.source.blockIndex;
+    let line = lines.get(at);
+    if (!line) lines.set(at, (line = { source: at, target: f.target.blockIndex, findings: [], whole: true }));
+    line.findings.push(f);
+    // A CANNOT TELL between equal units has a reason of its own (a weak pair, a changed order, another measure) that stays.
+    const open = f.verdict === 'CANNOT TELL' && f.source.fact.unit === f.target.fact.unit;
+    if (line.target !== f.target.blockIndex || open || f.source.fact.ambiguous || f.target.fact.ambiguous) line.whole = false;
+  }
+  // Two source lines translated as one line cannot be told apart.
+  const uses = new Map<number, number>();
+  for (const line of lines.values()) uses.set(line.target, (uses.get(line.target) ?? 0) + 1);
+  for (const line of lines.values()) {
+    if (partial.has(line.source) || uses.get(line.target) !== 1 || extra.has(`${line.target}|${line.findings[0]!.type}`)) line.whole = false;
+  }
+  return [...lines.values()];
+}
+
+/** The findings of source line `from` against the facts of the target line that carries its name. */
+function rematch(from: Line, to: Line, texts: PairTexts): Finding[] | undefined {
+  if (from.findings.length !== to.findings.length) return undefined;
+  const sources = from.findings.map((f) => f.source!).sort((a, b) => a.fact.start - b.fact.start);
+  const targets = to.findings.map((f) => f.target!).sort((a, b) => a.fact.start - b.fact.start);
+  const out = sources.map((s, i) => {
+    const t = targets[i]!;
+    if (keyOf(s.fact) === keyOf(t.fact) && !unitClash(s, t, texts) && !measureClash(s, t, texts)) return finding('AGREES', s.fact.type, s, t);
+    const left = pairLeftover(s, t, texts);
+    return left.verdict === 'DIFFERS' ? { ...left, reason: MATCHED_REASON } : left;
+  });
+  // Two values that also changed places inside the line are no safer for being on another line.
+  return flagReordered(out, texts);
+}
+
+/**
+ * Lines whose values traded places are read by their names ('Taxi', 'Hôtel'). A line whose name clearly stands where
+ * it was keeps its DIFFERS and its fix: the values really are wrong there. Lines whose names clearly moved are compared
+ * with the line that now carries the name. Everything else stays as the values alone say. Changes `permuted` and
+ * `moved` and returns the findings that replace the old ones of a moved line (empty for all but the first).
+ */
+function readByName(done: Finding[], permuted: Set<Finding>, moved: Set<Finding>, pages: Pages): Map<Finding, Finding[]> {
+  const places = new Map<string, Finding[]>();
+  const flagged = new Set<string>();
+  /** Target lines that hold a value of a type with no partner in the source. */
+  const extra = new Set<string>();
+  for (const f of done) {
+    if (!f.source) {
+      extra.add(`${f.target!.blockIndex}|${f.type}`);
+      continue;
+    }
+    const b = pages.source.blocks[f.source.blockIndex];
+    const k = [b?.kind, b?.section.at(-1) ?? '', f.type].join('|');
+    const list = places.get(k);
+    if (list) list.push(f);
+    else places.set(k, [f]);
+    if (permuted.has(f) || moved.has(f)) flagged.add(k);
+  }
+  const replaced = new Map<Finding, Finding[]>();
+  for (const k of flagged) {
+    const lines = linesOf(places.get(k)!, extra);
+    const type = places.get(k)![0]!.type;
+    const involved = lines.flatMap((l, i) => (l.findings.some((f) => permuted.has(f) || moved.has(f)) ? [i] : []));
+    const match = matchLines(
+      lines.map((l) => (l.whole ? lineLabel(pages.source.blocks[l.source]!, pages.sourceFacts[l.source] ?? [], type) : [])),
+      lines.map((l) => (l.whole ? lineLabel(pages.target.blocks[l.target]!, pages.targetFacts[l.target] ?? [], type) : [])),
+      involved,
+    );
+    const handled = new Set<number>();
+    for (const start of match.keys()) {
+      if (handled.has(start)) continue;
+      const cycle = [start];
+      for (let i = match.get(start)!; i !== start; i = match.get(i)!) cycle.push(i);
+      for (const i of cycle) handled.add(i);
+      // Only the lines whose values traded places are read again, with the lines they moved among.
+      if (!cycle.some((i) => involved.includes(i)) || cycle.some((i) => !lines[i]!.whole)) continue;
+      if (cycle.length === 1) {
+        for (const f of lines[start]!.findings) {
+          permuted.delete(f);
+          moved.delete(f);
+        }
+        continue;
+      }
+      const next = cycle.map((i) => rematch(lines[i]!, lines[match.get(i)!]!, pages.texts));
+      if (next.some((x) => x === undefined)) continue;
+      cycle.forEach((i, n) => {
+        lines[i]!.findings.forEach((f, m) => {
+          permuted.delete(f);
+          moved.delete(f);
+          replaced.set(f, m === 0 ? next[n]! : []);
+        });
+      });
+    }
+  }
+  return replaced;
+}
+
+const UNSORTED_REASON = 'The values stand on other lines and nothing shows that the list was sorted again. No fix is offered.';
+
+/** A code, or a number that follows a word ('Severity 2'), names its line. A bare number may only count the rows. */
+function namesItsLine(ref: FactRef, blocks: Block[]): boolean {
+  if (ref.fact.type === 'code') return true;
+  const before = (blocks[ref.blockIndex]?.text ?? '').slice(0, ref.fact.start).split(' | ').at(-1)!;
+  return ref.fact.type === 'number' && /\p{L}[ \u00a0]$/u.test(before);
+}
+
+const NUMBERED_REASON = 'The line keeps its own number, so it did not move and its value differs. No fix is offered.';
+
+/**
+ * A line that holds its own code or number in the same place on both pages did not move. Returns that fact's type:
+ * a code is a sure sign, a number may have been counted again after a re-sort.
+ */
+function stayed(f: Finding, done: Finding[], texts: PairTexts): FactType | undefined {
+  return done.find(
+    (o) =>
+      o.verdict === 'AGREES' &&
+      o.type !== f.type &&
+      o.source!.blockIndex === f.source!.blockIndex &&
+      o.target!.blockIndex === f.target!.blockIndex &&
+      namesItsLine(o.source!, texts.source) &&
+      namesItsLine(o.target!, texts.target) &&
+      // The same value on a second line would not tell the two lines apart.
+      !done.some((x) => x.source && x.source.blockIndex !== o.source!.blockIndex && x.type === o.type && x.source.fact.value === o.source!.fact.value),
+  )?.type;
+}
+
+/** The lines with facts that stand in one list or table with this block. */
+function peers(doc: FlatDoc, facts: Fact[][], at: number): Block[] {
+  const own = doc.blocks[at]!;
+  return doc.blocks.filter((b) => b.kind === own.kind && b.section.at(-1) === own.section.at(-1) && (facts[b.index]?.length ?? 0) > 0);
+}
+
+/** True when the lines go up, or down, by the values of this type at one place in the line. */
+function sortedByValue(lines: Block[], facts: Fact[][], type: FactType, column: number): boolean {
+  const values = lines.map((b) => facts[b.index]!.filter((x) => x.type === type)[column]?.value);
+  const numbers = values.map((v) => (v === undefined ? NaN : Number(v.replace(/(?<=\d)[-:](?=\d)/g, ''))));
+  if (numbers.some((v) => Number.isNaN(v))) return false;
+  return numbers.every((v, i) => i === 0 || numbers[i - 1]! <= v) || numbers.every((v, i) => i === 0 || numbers[i - 1]! >= v);
+}
+
+/**
+ * A translator sorts a list again to have it in order in the other language. 'none' when the translation is plainly
+ * in no order (by name or by any column of this type), so there was no reason to move a line. Short lists are in
+ * order or out of it by chance, so they are never judged.
+ */
+function reasonToSort(f: Finding, done: Finding[], pages: Pages): 'possible' | 'none' {
+  // Paragraphs are not a list: a translator may well order them another way.
+  const kind = pages.target.blocks[f.target!.blockIndex]!.kind;
+  if (kind !== 'tableRow' && kind !== 'listItem') return 'possible';
+  const target = peers(pages.target, pages.targetFacts, f.target!.blockIndex);
+  if (target.length < 3) return 'possible';
+  const keys = target.map((b) => sortKey(b, pages.targetFacts[b.index]!));
+  if (keys.some((k) => k === '') || new Set(keys).size < 2 || alphabetical(keys)) return 'possible';
+  const source = peers(pages.source, pages.sourceFacts, f.source!.blockIndex);
+  // A name that stands on another line shows that lines did move, in whatever order.
+  const label = (doc: FlatDoc, facts: Fact[][], at: number): string[] => lineLabel(doc.blocks[at]!, facts[at] ?? [], f.type);
+  const here = new Set(source.map((b) => b.index));
+  const names = target.map((b) => ({ at: b.index, name: label(pages.target, pages.targetFacts, b.index) }));
+  const byIndex = new Map(names.map((n) => [n.at, n.name]));
+  const seen = new Set<number>();
+  const moved = done.some((o) => {
+    if (!o.source || !o.target || !here.has(o.source.blockIndex) || seen.has(o.source.blockIndex)) return false;
+    seen.add(o.source.blockIndex);
+    const own = label(pages.source, pages.sourceFacts, o.source.blockIndex);
+    if (own.length === 0) return false;
+    const level = Math.max(1, nameLevel(own, byIndex.get(o.target.blockIndex) ?? []));
+    return names.some((n) => n.at !== o.target!.blockIndex && nameLevel(own, n.name) > level);
+  });
+  if (moved) return 'possible';
+  const columns = pages.targetFacts[f.target!.blockIndex]!.filter((x) => x.type === f.type).length;
+  for (let c = 0; c < columns; c++) {
+    if (sortedByValue(target, pages.targetFacts, f.type, c) && !sortedByValue(source, pages.sourceFacts, f.type, c)) return 'possible';
+  }
+  return 'none';
+}
+
+/**
+ * A list or table that the translator sorted again pairs the wrong lines, and a fix would then break a correct page.
+ * Looks at the DIFFERS findings of one section, block kind, type and unit:
+ * - values that only trade places across lines become CANNOT TELL (values swapped inside one line stay DIFFERS),
+ * - a DIFFERS that is left whose value belongs to another line keeps its verdict but gets no fix.
+ * Where the names of the lines say clearly whether they moved, readByName then settles the finding instead.
+ */
+function flagPermuted(done: Finding[], pages: Pages): Finding[] {
+  const source = pages.source;
+  const groups = new Map<string, Finding[]>();
+  for (const f of done) {
+    if (f.verdict !== 'DIFFERS' || !f.source || !f.target) continue;
+    // Equal values that differ in their unit are not a changed order.
+    if (f.source.fact.unit !== f.target.fact.unit || f.source.fact.value === f.target.fact.value) continue;
+    const b = source.blocks[f.source.blockIndex];
+    const k = [b?.kind, b?.section.at(-1) ?? '', f.type, f.source.fact.unit ?? ''].join('|');
+    const g = groups.get(k);
+    if (g) g.push(f);
+    else groups.set(k, [f]);
+  }
+  const permuted = new Set<Finding>();
+  const moved = new Set<Finding>();
+  for (const all of groups.values()) {
+    const lines = new Map<number, Finding[]>();
+    const bySource = new Map<string, Finding[]>();
+    for (const f of all) {
+      const line = f.source!.blockIndex;
+      lines.set(line, [...(lines.get(line) ?? []), f]);
+      const value = f.source!.fact.value;
+      const list = bySource.get(value);
+      if (list) list.push(f);
+      else bySource.set(value, [f]);
+    }
+    const inOneLine = new Set([...lines.values()].flatMap(tradedPlaces));
+    for (const f of tradedPlaces(all.filter((x) => !inOneLine.has(x)))) permuted.add(f);
+    const linked = new Set<string>();
+    for (const f of all) {
+      const others = bySource.get(f.target!.fact.value);
+      if (others?.some((o) => o.source!.blockIndex !== f.source!.blockIndex)) {
+        moved.add(f);
+        linked.add(f.target!.fact.value);
+      }
+    }
+    for (const value of linked) for (const f of bySource.get(value) ?? []) moved.add(f);
+  }
+  // A line that holds another unit or currency still tells where a value went: 30 days and 12 months, €90 and $150.
+  const place = (f: Finding): string => {
+    const b = source.blocks[f.source!.blockIndex];
+    return [b?.kind, b?.section.at(-1) ?? '', f.type].join('|');
+  };
+  const valueKey = (x: Fact): string => `${x.unit ?? ''}|${x.value}`;
+  const open = done.filter((f) => f.verdict !== 'AGREES' && f.source !== undefined);
+  const sourceLines = new Map<string, Set<number>>();
+  const targetLines = new Map<string, Set<number>>();
+  const add = (m: Map<string, Set<number>>, k: string, line: number): void => {
+    const set = m.get(k);
+    if (set) set.add(line);
+    else m.set(k, new Set([line]));
+  };
+  for (const f of open) {
+    add(sourceLines, `${place(f)}|${valueKey(f.source!.fact)}`, f.source!.blockIndex);
+    if (f.target) add(targetLines, `${place(f)}|${valueKey(f.target.fact)}`, f.source!.blockIndex);
+  }
+  const elsewhere = (lines: Set<number> | undefined, own: number): boolean => lines !== undefined && (lines.size > 1 || !lines.has(own));
+  for (const f of open) {
+    if (f.verdict !== 'DIFFERS' || !f.target) continue;
+    const own = f.source!.blockIndex;
+    if (elsewhere(sourceLines.get(`${place(f)}|${valueKey(f.target.fact)}`), own) || elsewhere(targetLines.get(`${place(f)}|${valueKey(f.source!.fact)}`), own)) moved.add(f);
+  }
+  if (permuted.size === 0 && moved.size === 0) return done;
+  const replaced = readByName(done, permuted, moved, pages);
+  // Traded values that no name settles: a line that kept its own number did not move, and a translation that is in
+  // no order was not sorted again. The second is reported, without a fix.
+  const unsorted = new Map<Finding, string>();
+  const judged = new Map<string, 'possible' | 'none'>();
+  const judge = (f: Finding): 'possible' | 'none' => {
+    const b = pages.target.blocks[f.target!.blockIndex]!;
+    const k = [b.kind, b.section.at(-1) ?? '', f.type].join('|');
+    let known = judged.get(k);
+    if (known === undefined) judged.set(k, (known = reasonToSort(f, done, pages)));
+    return known;
+  };
+  for (const f of [...permuted]) {
+    if (replaced.has(f)) continue;
+    const own = stayed(f, done, pages.texts);
+    if (own === 'code') {
+      permuted.delete(f);
+      moved.delete(f);
+    } else if (own !== undefined) {
+      permuted.delete(f);
+      unsorted.set(f, NUMBERED_REASON);
+    } else if (judge(f) === 'none') {
+      permuted.delete(f);
+      unsorted.set(f, UNSORTED_REASON);
+    }
+  }
+  return done.flatMap((f) => {
+    const next = replaced.get(f);
+    if (next !== undefined) return next;
+    if (permuted.has(f)) return [cannotTell(f.source, f.target, SORTED_REASON)];
+    const why = unsorted.get(f);
+    if (why !== undefined) return [{ ...f, noFix: true, reason: why }];
+    return [moved.has(f) ? { ...f, noFix: true, reason: MOVED_REASON } : f];
+  });
 }
 
 export function countVerdicts(findings: Finding[]): Record<Verdict, number> {
@@ -626,6 +1094,9 @@ export function compare(
   for (const m of missing) if (!usedMissing.has(m)) done.push(m);
   for (const e of extra) if (!usedExtra.has(e)) done.push(e);
 
+  const texts: PairTexts = { source: source.blocks, target: target.blocks, ...(langs ? { sourceLang: langs.source, targetLang: langs.target } : {}) };
+  const checked = flagPermuted(done, { source, target, sourceFacts, targetFacts, texts });
+
   // Order by source position, then target. A target-only finding sits after the source block that
   // precedes it in the aligned pairs.
   let lastSource = -1;
@@ -633,7 +1104,7 @@ export function compare(
     if (p.source !== undefined) lastSource = p.source;
     if (p.target !== undefined) targetAnchor[p.target] = p.source !== undefined ? p.source : lastSource + 0.5;
   }
-  const keyed = done.map((f, i) => {
+  const keyed = checked.map((f, i) => {
     const k1 = f.source ? f.source.blockIndex : (targetAnchor[f.target!.blockIndex] ?? Number.MAX_SAFE_INTEGER);
     const k2 = f.source ? f.source.fact.start : f.target!.fact.start;
     const k3 = f.target ? f.target.blockIndex : -1;

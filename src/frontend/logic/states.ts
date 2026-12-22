@@ -70,6 +70,16 @@ export function readOnlyFix(language: string): { title: string; body: string } {
   };
 }
 
+/** The fix writes the published text, so a draft that somebody has not published yet may be overwritten. */
+export const FIX_DRAFT_WARNING = 'Unpublished edits on this page may be lost. Publish them first. The page history keeps the old version.';
+
+/** The first line of the fix preview. A person who cannot edit sees what would change, without a promise to do it. */
+export function fixIntro(language: string, readOnly: boolean): string {
+  return readOnly
+    ? `Unison would replace one fact on the ${language} page.`
+    : `Unison will replace one fact on the ${language} page and keep the rest of the published text. The change is not made until you select Apply.`;
+}
+
 // ---------- Cause panel ----------
 
 export const CAUSE_LOADING = 'Looking through the page history';

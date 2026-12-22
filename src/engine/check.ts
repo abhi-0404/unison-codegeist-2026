@@ -1,5 +1,6 @@
 import { align } from './align';
 import { findCause } from './cause';
+import { asClockTimes } from './clock';
 import { compare, countVerdicts } from './compare';
 import { extractFacts, formatLike } from './facts/index';
 import { suggestFix } from './fix';
@@ -33,8 +34,10 @@ export function checkPair(
 ): PairAnalysis {
   const source = flatten(sourceAdf);
   const target = flatten(targetAdf);
-  const sourceFacts = source.blocks.map((block) => extractFacts(block, sourceLocale));
-  const targetFacts = target.blocks.map((block) => extractFacts(block, targetLocale));
+  const sourceRead = source.blocks.map((block) => extractFacts(block, sourceLocale));
+  const targetRead = target.blocks.map((block) => extractFacts(block, targetLocale));
+  const sourceFacts = asClockTimes(sourceRead, source.blocks, sourceLocale.lang, targetRead);
+  const targetFacts = asClockTimes(targetRead, target.blocks, targetLocale.lang, sourceRead);
   const pairs = align(source, target, sourceFacts, targetFacts);
   const findings = compare(pairs, source, target, sourceFacts, targetFacts, { source: sourceLocale.lang, target: targetLocale.lang });
   return {

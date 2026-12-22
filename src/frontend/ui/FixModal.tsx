@@ -5,7 +5,7 @@ import { call } from '../api';
 import { useSingleFlight } from '../hooks';
 import { CLOSED, canClose, fixReducer, type FixState } from '../logic/fix';
 import { pairHeadline } from '../logic/headline';
-import { canApply, readOnlyFix } from '../logic/states';
+import { FIX_DRAFT_WARNING, canApply, fixIntro, readOnlyFix } from '../logic/states';
 import { languageName } from '../logic/languages';
 import { ErrorNotice, LoadingBlock } from './Basics';
 import { QuoteText } from './Quotes';
@@ -101,9 +101,8 @@ export function FixModal({ pair, finding, onClose, onApplied, onRecheck }: Props
 
             {preview && state.step !== 'done' ? (
               <Stack space="space.200">
-                <Text>
-                  {readOnly ? `Unison would replace one fact on the ${target} page.` : `Unison will replace one fact on the ${target} page. Nothing else on the page changes. The change is not made until you select Apply.`}
-                </Text>
+                <Text>{fixIntro(target, readOnly)}</Text>
+                {readOnly ? null : <Text weight="semibold">{FIX_DRAFT_WARNING}</Text>}
                 <Inline space="space.150" shouldWrap>
                   <Box xcss={beforeBox}>
                     <Stack space="space.075">

@@ -130,12 +130,14 @@ export async function listMismatches(service: Service, payload: ActionPayload): 
   if (!r.ok) return r.out;
   const all = numbered(r.data.views);
   const shown = all.slice(0, MAX_LISTED);
+  // The counts are complete, the stored list is not: a very long result is cut.
+  const total = r.data.views.reduce((n, v) => n + v.counts.differs + v.counts.missing + v.counts.extra + v.counts.cannotTell, 0);
   return {
     linked: true,
     page: pageJson(r.data.page),
-    total: all.length,
+    total,
     mismatches: shown.map((x) => findingJson(x.number, x.view, x.finding)),
-    ...(all.length > shown.length ? { notShown: all.length - shown.length } : {}),
+    ...(total > shown.length ? { notShown: total - shown.length } : {}),
     ...(r.data.hiddenPairs > 0 ? { pairsYouCannotOpen: r.data.hiddenPairs } : {}),
     howToFix: 'Fixes are applied by a person in the Unison app. Agents do not change pages.',
     note: NOTE,

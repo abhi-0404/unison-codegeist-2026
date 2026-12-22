@@ -193,11 +193,13 @@ function bigDoc(sections: number, perSection: number, lang: 'en' | 'de'): AdfNod
 test('2,000 blocks with headings align fast and completely', () => {
   const { s, t, pairs } = run(bigDoc(100, 20, 'en'), bigDoc(100, 20, 'de'));
   assert.equal(s.blocks.length, 2000);
-  const t0 = performance.now();
+  // CPU time, not wall-clock time: a busy machine must not fail this test.
+  const start = process.cpuUsage();
   const again = align(s, t, miniFacts(s), miniFacts(t));
-  const ms = performance.now() - t0;
+  const used = process.cpuUsage(start);
+  const ms = (used.user + used.system) / 1000;
   assertCovered(s, t, pairs);
-  assert.ok(ms < 3000, `took ${ms} ms`);
+  assert.ok(ms < 3000, `took ${ms} ms CPU`);
   assert.equal(again.filter((x) => x.source !== undefined && x.target === x.source && !x.weak).length, 2000);
 });
 
@@ -213,11 +215,13 @@ test('2,000 blocks in one section use the banded grid, finish fast and pair by p
   const t = flatten(nodes('de'));
   const sf = miniFacts(s);
   const tf = miniFacts(t);
-  const t0 = performance.now();
+  // CPU time, not wall-clock time: a busy machine must not fail this test.
+  const start = process.cpuUsage();
   const pairs = align(s, t, sf, tf);
-  const ms = performance.now() - t0;
+  const used = process.cpuUsage(start);
+  const ms = (used.user + used.system) / 1000;
   assertCovered(s, t, pairs);
-  assert.ok(ms < 5000, `took ${ms} ms`);
+  assert.ok(ms < 5000, `took ${ms} ms CPU`);
   const good = pairs.filter((x) => x.source !== undefined && x.source === x.target).length;
   assert.ok(good >= 1990, `only ${good} aligned`);
 });
@@ -261,7 +265,9 @@ const leave = (a: [string, string, string], b: [string, string, string]): { en: 
   ),
 });
 
-test('item 1: shifted table values never AGREE, the rows stay on the diagonal and give DIFFERS per row', () => {
+// Values that only trade places look the same as a table that was sorted again, and a fix would then break a correct
+// page. The answer is therefore CANNOT TELL since the audit of 22 December, not DIFFERS. See audit1-fixes.test.ts.
+test('item 1: shifted table values never AGREE, the rows stay on the diagonal and are reported without a fix', () => {
   const { en, de } = leave(['10 days', '20 days', '30 days'], ['20 Tage', '30 Tage', '10 Tage']);
   const r = pipeline(en, de);
   assertCovered(r.s, r.t, r.pairs);
@@ -270,7 +276,9 @@ test('item 1: shifted table values never AGREE, the rows stay on the diagonal an
     assert.equal(pr.target, i, `block ${i} stays on the diagonal`);
     assert.equal(pr.weak, false);
   }
+  // The translated names stand in no order, so the list was not sorted again: DIFFERS, and no fix.
   assert.deepEqual(verdicts(r.findings), ['DIFFERS', 'DIFFERS', 'DIFFERS']);
+  assert.ok(r.findings.every((f) => f.noFix));
 });
 
 test('item 1: a shift by one with a new value is DIFFERS per row, not AGREES on the shared values', () => {
@@ -296,11 +304,21 @@ test('item 1: a really reordered list is never a confident DIFFERS or AGREES, it
   for (const x of r.pairs) if (x.source !== undefined && x.target !== undefined && x.source !== x.target) assert.equal(x.weak, true);
 });
 
-test('item 1: a swap of two neighbouring items with equal value kinds is DIFFERS per item, never AGREES', () => {
+// Two items that swap their values may as well have been written in another order: CANNOT TELL, not DIFFERS.
+test('item 1: a swap of two neighbouring items with equal value kinds is CANNOT TELL per item, never AGREES', () => {
+  // The first words of these lines name nothing the two languages share. The translation is in alphabetical order.
+  const en = doc(h(1, 'L'), ul('Notice 10 days', 'Refund 20 days', 'Trial 30 days'));
+  const de = doc(h(1, 'L'), ul('Erstattung 30 Tage', 'Frist 10 Tage', 'Probezeit 20 Tage'));
+  const r = pipeline(en, de);
+  assert.ok(r.findings.every((f) => f.verdict === 'CANNOT TELL' || f.verdict === 'AGREES'), verdicts(r.findings).join());
+  assert.ok(verdicts(r.findings).includes('CANNOT TELL'));
+});
+
+test('item 1: two neighbouring items that moved with their names are compared along the names', () => {
   const en = doc(h(1, 'L'), ul('Alpha 10 days', 'Beta 20 days', 'Gamma 30 days'));
   const de = doc(h(1, 'L'), ul('Alpha 10 Tage', 'Gamma 30 Tage', 'Beta 20 Tage'));
   const r = pipeline(en, de);
-  assert.deepEqual(verdicts(r.findings), ['AGREES', 'DIFFERS', 'DIFFERS']);
+  assert.deepEqual(verdicts(r.findings), ['AGREES', 'AGREES', 'AGREES']);
 });
 
 test('item 2: a leftover block paired across unrelated sections on one shared value is weak', () => {

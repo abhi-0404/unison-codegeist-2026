@@ -318,7 +318,8 @@ export function findNumTokens(text: string, lang: Lang, p: Profile, mask: Mask):
       }
       // English 'a' and 'an' before a unit mean one.
       if (lang === 'en' && (lower === 'a' || lower === 'an')) {
-        if (EN_ARTICLE_PREV.has(wordBefore(text, i))) {
+        // 'a million' counts wherever it stands.
+        if (EN_ARTICLE_PREV.has(wordBefore(text, i)) || /^(?:million|billion|trillion)$/.test(nextWord(text, end))) {
           out.push(wordTok(text, lang, i, end, 1, { one: true }, true));
         }
         i = end;

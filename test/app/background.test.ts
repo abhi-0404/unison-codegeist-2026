@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import type { Result } from '../../src/app/contract';
 import { realEngine } from '../../src/app/engine';
 import type { Engine } from '../../src/app/engine';
+import { listMismatches } from '../../src/app/agent';
 import { createService, bylineTitle } from '../../src/app/service';
 import type { Service } from '../../src/app/service';
 import { keys } from '../../src/app/store';
@@ -183,6 +184,29 @@ describe('byline', () => {
     assert.equal((await w.svc.bylineText(w.de)).title, 'Agrees with English');
   });
 
+  it('never says "Agrees" about a page that changed after the check', async () => {
+    const w = await world(undefined, DE_OK);
+    assert.equal((await w.svc.bylineText(w.en)).title, 'Agrees with 2 languages');
+    // The English page moves on and the worker has not run (or the event was lost).
+    w.site.edit(w.en, page(EN.replace('30', '14')));
+    for (const id of [w.en, w.de, w.fr]) assert.equal((await w.svc.bylineText(id)).title, 'Out of date');
+    await w.svc.runCheckJob({ sourceId: w.en, targetId: w.de });
+    assert.equal((await w.svc.bylineText(w.de)).title, '1 fact differs');
+    assert.equal((await w.svc.bylineText(w.en)).title, 'Out of date', 'the French pair is still old');
+    assert.equal((await w.svc.bylineText(w.fr)).title, 'Out of date');
+  });
+
+  it('says "Out of date" after a translation changed and after an engine change', async () => {
+    const w = await world(undefined, DE_OK);
+    w.site.edit(w.de, page(DE_OLD));
+    assert.equal((await w.svc.bylineText(w.de)).title, 'Out of date');
+    assert.equal((await w.svc.bylineText(w.fr)).title, 'Agrees with English', 'the other pair is still current');
+    const key = keys.result(w.en, w.fr);
+    const stored = (await w.store.get<StoredResult>(key)) as StoredResult;
+    await w.store.set(key, { ...stored, rev: 4 });
+    assert.equal((await w.svc.bylineText(w.fr)).title, 'Out of date');
+  });
+
   it('says "Not checked yet" before the first check', async () => {
     const w = await world();
     for (const key of w.store.keys('result:')) await w.store.delete(key);
@@ -265,6 +289,13 @@ describe('storage size', () => {
     assert.ok(stored.findings.every((f) => f.verdict !== 'AGREES'));
     // The view stays within the same cap.
     const view = ok(await svc.checkPair({ sourceId: en, targetId: de }));
+    // The screen is told that the list was cut, and the agent counts every fact to review, not only the stored ones.
+    assert.equal(view.truncated, true);
+    const total = view.counts.differs + view.counts.missing + view.counts.extra + view.counts.cannotTell;
+    assert.ok(total > view.findings.length);
+    const agent = (await listMismatches(svc, { pageId: en })) as { total: number; notShown: number; mismatches: unknown[] };
+    assert.equal(agent.total, total);
+    assert.equal(agent.notShown, total - agent.mismatches.length);
     assert.equal(view.findings.length, 200);
     assert.equal(view.counts.differs, stored.counts.differs);
   });
