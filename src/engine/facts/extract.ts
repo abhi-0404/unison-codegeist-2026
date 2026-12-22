@@ -1,15 +1,16 @@
-import type { Block, BlockKind, Fact, PageLocale } from '../types';
+import type { Block, BlockKind, Fact, Lang, PageLocale } from '../types';
 import { findCodes } from './codes';
 import { findDates } from './dates';
 import { findIdioms } from './idioms';
 import type { Cand } from './internal';
+import { mkFact } from './internal';
 import { findPlainLinks, hrefFacts } from './links';
 import { monthTable } from './lexicon';
 import { findNumTokens, type NumTok } from './numtokens';
 import { profileOf } from './profile';
 import { extractQuantities } from './quantity';
 import { claim, isGap, letterEnd, newMask } from './scan';
-import { findClocks } from './times';
+import { dayPartAfter, findClocks, hoursInPart } from './times';
 
 /** End of a list number or section number at the start of a block, which is not a fact. */
 function leadingNumbering(text: string, kind: BlockKind, monthNames: Map<string, unknown>): number {
@@ -75,6 +76,50 @@ function inheritMeridian(text: string, cands: Cand[]): void {
   }
 }
 
+/**
+ * A part of the day after an hour settles am or pm: 9 Uhr abends is 21:00, 7 heures du soir is 19:00,
+ * 'a las 7 de la mañana' and 'at 7 in the evening' are times too, and '12 noon' is one time. An hour that the
+ * part of the day contradicts (15 Uhr morgens), or one that stays open (6 Uhr nachts), is ambiguous.
+ */
+function applyDayPart(text: string, cands: Cand[], lang: Lang): void {
+  for (let i = 0; i < cands.length; i++) {
+    const c = cands[i] as Cand;
+    const f = c.fact;
+    if (f.ambiguous !== undefined || c.href === true) continue;
+    let hour: number;
+    let minute = '00';
+    let detail: Cand['d'];
+    if (f.type === 'time' && c.d.t === 'time') {
+      if (c.d.ampm || c.d.word || c.d.seconds !== undefined) continue;
+      hour = Number(f.value.slice(0, 2));
+      minute = f.value.slice(3, 5);
+      detail = { ...c.d, word: true };
+    } else if (f.type === 'number' && f.unit === undefined && /^\d{1,2}$/.test(f.quote) && f.value === f.quote) {
+      hour = Number(f.value);
+      if (hour < 1 || hour > 12) continue;
+      detail = { t: 'time', hour: { start: f.start, end: f.end, text: f.quote }, ampm: false, word: true };
+      if (lang === 'en' && hour === 12) {
+        const nm = /^[ \u00a0](noon|midnight)(?![\p{L}])/iu.exec(text.slice(f.end, f.end + 12));
+        if (nm !== null) {
+          const end = f.end + nm[0].length;
+          cands[i] = { fact: mkFact('time', nm[1]?.toLowerCase() === 'noon' ? '12:00' : '00:00', text.slice(f.start, end), f.start), d: detail };
+          continue;
+        }
+      }
+    } else continue;
+    const dp = dayPartAfter(text, f.end, lang);
+    if (dp === undefined) continue;
+    const hours = hoursInPart(hour, dp.part);
+    const quote = text.slice(f.start, dp.end);
+    const values = (hours.length > 0 ? hours : [hour]).map((h) => `${String(h).padStart(2, '0')}:${minute}`);
+    const amb =
+      hours.length === 1
+        ? undefined
+        : { reason: hours.length === 0 ? 'the hour and the part of the day disagree' : 'the hour and the part of the day leave am or pm open', candidates: values };
+    cands[i] = { fact: mkFact('time', values[0] as string, quote, f.start, undefined, amb), d: detail };
+  }
+}
+
 /** Candidates with their detail, in the order of the text. Link facts come first on a tie. */
 /** "thirty (30) days": a number word followed by the same number in digits and brackets is one number. */
 function mergeRepeatedNumbers(text: string, toks: NumTok[]): NumTok[] {
@@ -132,6 +177,7 @@ export function extractCands(block: Pick<Block, 'text' | 'kind' | 'spans'>, loca
 
   inheritClockMarkers(text, out);
   inheritMeridian(text, out);
+  applyDayPart(text, out, lang);
 
   const sorted = out.sort((a, b) => {
     if (a.fact.start !== b.fact.start) return a.fact.start - b.fact.start;

@@ -133,9 +133,6 @@ export const DE_COMPOUND_STEMS: [string, UnitKey][] = [
   ['minuten', 'minute'],
 ];
 
-/** Compound words with 'tag' that are not lengths of time: Montage (assembly), Etagen (floors), Garagen. */
-const DE_NOT_DURATION = new Set(['montage', 'montagen', 'bandage', 'bandagen', 'sabotage', 'reportage', 'reportagen', 'etage', 'etagen', 'spionage', 'dienstage', 'dienstagen', 'stage', 'stagen']);
-
 /** Endings of German compounds that name a length of time, longest and most specific first. */
 const DE_COMPOUND_ENDINGS: [string, UnitForm][] = [
   ['geschäftstagen', { key: 'business-day', variant: 'geschaefts' }],
@@ -156,15 +153,40 @@ const DE_COMPOUND_ENDINGS: [string, UnitForm][] = [
 ];
 
 /**
- * A German compound noun that ends in a unit: Urlaubstage (days), Feiertage, Krankheitstage, Arbeitswochen,
- * Betriebsstunden. At least four letters stand in front of the ending, and a few look-alikes are excluded.
- * Compounds of Arbeitstage and Werktage are business days, which stay apart from calendar days.
+ * Stems that make a plain calendar length when put in front of Tage, Wochen, Monate, Stunden or Minuten:
+ * Urlaubstage, Feiertage, Krankheitstage, Betriebsstunden. Only these are read. Stems that change the size of the
+ * unit (Viertelstunden, Halbtage, Doppelstunden, Dreiviertelstunden) or name another measure (Kilowattstunden,
+ * Amperestunden) are not in the list, so such words stay unread and their number stays a plain number.
+ */
+const DE_UNIT_STEMS = [
+  'urlaubs', 'urlaub', 'feier', 'krankheits', 'kranken', 'krank', 'betriebs', 'betrieb', 'ruhe', 'frei', 'sonder', 'ferien',
+  'schulungs', 'schul', 'bereitschafts', 'abwesenheits', 'probe', 'liefer', 'bearbeitungs', 'kündigungs', 'warte',
+  'gültigkeits', 'zahlungs', 'ersatz', 'zusatz', 'resturlaubs', 'sonderurlaubs', 'schicht', 'einarbeitungs', 'fehl',
+  'arbeits', 'werk', 'geschäfts', 'geschaefts', 'kalender', 'öffnungs', 'oeffnungs', 'service', 'support', 'projekt', 'seminar', 'trainings', 'wartungs',
+].sort((a, b) => b.length - a.length);
+
+/**
+ * A German compound noun that ends in a unit: Urlaubstage (days), Feiertage, Krankheitstage, Betriebsstunden.
+ * What stands in front of the ending must be one or two stems of DE_UNIT_STEMS. Compounds of Arbeitstage and
+ * Werktage are business days, which stay apart from calendar days.
  */
 export function deCompoundUnit(word: string): UnitForm | undefined {
   const w = word.toLowerCase();
-  if (DE_NOT_DURATION.has(w) || /^(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)(?:e|en)$/.test(w)) return undefined;
+  // Freitage are Fridays, Montage are Mondays (or an assembly), not lengths of time.
+  if (/^(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)(?:e|en)$/.test(w)) return undefined;
   for (const [ending, form] of DE_COMPOUND_ENDINGS) {
-    if (w.length >= ending.length + 4 && w.endsWith(ending)) return { ...form, fixed: true };
+    if (!w.endsWith(ending)) continue;
+    let rest = w.slice(0, w.length - ending.length);
+    if (rest === '') return undefined;
+    let parts = 0;
+    while (rest !== '' && parts < 3) {
+      const stem = DE_UNIT_STEMS.find((x) => rest.startsWith(x));
+      if (stem === undefined) return undefined;
+      rest = rest.slice(stem.length);
+      parts++;
+    }
+    if (rest !== '') return undefined;
+    return { ...form, fixed: true };
   }
   return undefined;
 }

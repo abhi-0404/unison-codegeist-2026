@@ -6,7 +6,7 @@
  * '10 to 21 August'. The values are the same, only the type differs. This step runs on the facts
  * that are still unpaired and only on two numbers that sit next to each other as a range, so one
  * stray number never matches a time. A range against a range pairs the end points: equal hours (or
- * days) agree, the rest differ. A month that the other side never names stops a date bridge.
+ * days) agree, the rest differ. The month must stand next to the range and be the only month of the block, else there is no date bridge.
  */
 import { monthTable } from './facts/lexicon';
 import type { Block, Fact, FactRef, Finding, Lang } from './types';
@@ -61,15 +61,49 @@ function endpointEqual(kind: Kind, num: Fact, other: Fact): boolean {
 
 const LANGS: Lang[] = ['en', 'de', 'fr', 'es'];
 
-/** The month of a date endpoint is written out somewhere in the block of the number range. */
-function namesMonth(text: string, month: number): boolean {
-  for (const w of text.toLowerCase().match(/\p{L}+/gu) ?? []) {
+/** Words that turn a month into a denial: nicht im August, no de agosto, not in August. */
+const NEGATION = new Set(['no', 'not', 'nicht', 'kein', 'keine', 'pas', 'non', 'ne', 'sondern', 'but', 'sino', 'mais']);
+
+interface MonthMention {
+  month: number;
+  start: number;
+  end: number;
+}
+
+function monthMentions(text: string): MonthMention[] {
+  const out: MonthMention[] = [];
+  for (const m of text.matchAll(/\p{L}+/gu)) {
+    const w = m[0].toLowerCase();
     for (const l of LANGS) {
-      const m = monthTable(l).get(w);
-      if (m !== undefined && !m.abbr && m.month === month) return true;
+      const hit = monthTable(l).get(w);
+      if (hit !== undefined && !hit.abbr) {
+        out.push({ month: hit.month, start: m.index ?? 0, end: (m.index ?? 0) + w.length });
+        break;
+      }
     }
   }
-  return false;
+  return out;
+}
+
+const wordCount = (s: string): number => (s.match(/[\p{L}\p{N}]+/gu) ?? []).length;
+
+/**
+ * The block names exactly one month, it is the month of the dates, it stands close to the range (up to four
+ * words before it or three words after it, as in 'En agosto cerramos del 10 al 21' or 'del 10 al 21 de agosto')
+ * and no denial stands in front of it. Any other month in the block, or a month further away, stops the bridge.
+ */
+function namesMonth(text: string, month: number, from: number, to: number): boolean {
+  const all = monthMentions(text);
+  if (all.length === 0 || all.some((m) => m.month !== month)) return false;
+  return all.some((m) => {
+    if (m.end <= from) {
+      if (wordCount(text.slice(m.end, from)) > 4) return false;
+    } else if (m.start >= to) {
+      if (wordCount(text.slice(to, m.start)) > 3) return false;
+    } else return false;
+    const lead = text.slice(Math.max(0, m.start - 20), m.start).toLowerCase().match(/\p{L}+/gu) ?? [];
+    return !lead.slice(-3).some((w) => NEGATION.has(w));
+  });
 }
 
 /**
@@ -116,7 +150,8 @@ export function bridgeRanges(
           // The date ranges name a month; the plain numbers need the same month in their block.
           const text = numTexts[n.a.ref.blockIndex]?.text ?? '';
           const month = Number(o.a.ref.fact.value.slice(-5, -3));
-          if (!namesMonth(text, month)) continue;
+          if (Number(o.b.ref.fact.value.slice(-5, -3)) !== month) continue;
+          if (!namesMonth(text, month, n.a.ref.fact.start, n.b.ref.fact.end)) continue;
         }
         for (const [x, y] of [[n.a, o.a], [n.b, o.b]] as const) {
           const same = endpointEqual(kind, x.ref.fact, y.ref.fact);

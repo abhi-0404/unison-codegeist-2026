@@ -58,7 +58,7 @@ test('business day compounds stay apart from calendar days', () => {
 
 test('a fortnight is 14 days', () => {
   assert.deepEqual(ex('en', 'in a fortnight'), ['duration:14/day=a fortnight']);
-  assert.deepEqual(ex('es', 'durante una quincena'), ['duration:14/day=una quincena']);
+  assert.deepEqual(ex('es', 'durante una quincena'), ['duration:14/day?=una quincena']);
   assert.deepEqual(verdicts('Absent for more than a fortnight.', 'Länger als vierzehn Tage abwesend.', 'de'), ['AGREES a fortnight > vierzehn Tage']);
   assert.deepEqual(verdicts('Absent for a fortnight.', 'Absent pendant quinze jours.', 'fr'), ['AGREES a fortnight > quinze jours']);
   assert.deepEqual(verdicts('Absent for a fortnight.', 'Länger als drei Wochen abwesend.', 'de'), ['DIFFERS a fortnight > drei Wochen']);

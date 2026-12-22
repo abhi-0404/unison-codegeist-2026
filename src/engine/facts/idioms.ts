@@ -24,6 +24,8 @@ interface Phrase {
   minutes: number | ((m: RegExpExecArray, lang: Lang) => number | undefined);
   /** The unit of the result. Days for a fortnight. */
   unit?: 'minute' | 'day';
+  /** Other readings of the phrase: a quincena is 14 or 15 days. The fact is then ambiguous. */
+  also?: number[];
 }
 
 const rx = (src: string): RegExp => new RegExp(src, 'giu');
@@ -69,7 +71,7 @@ const PHRASES: Record<Lang, Phrase[]> = {
     { re: rx(`${B}(?:(?:un|el) )?cuarto de hora${E}`), minutes: 15 },
     { re: rx(`${B}(?:tres|3) cuartos de hora${E}`), minutes: 45 },
     { re: rx(`${B}(?:(?:una|la) )?media hora${E}`), minutes: 30 },
-    { re: rx(`${B}(?:(?:una|la) )?quincena${E}`), minutes: 14, unit: 'day' },
+    { re: rx(`${B}(?:(?:una|la) )?quincena${E}`), minutes: 14, unit: 'day', also: [14, 15] },
     { re: rx(`${B}(una?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|\\d{1,2}) horas? y media${E}`), minutes: HALF_PLUS('es') },
   ],
 };
@@ -86,15 +88,15 @@ const ORDINAL_VALUE: Record<string, number> = {
   primer: 1, primero: 1, segundo: 2, tercer: 3, tercero: 3, cuarto: 4,
 };
 
-/** '24 h/24' and '7 j/7': a count of hours or days per day or week, written as a fraction of itself. */
-const ALWAYS = rx(`${B}(\\d{1,2})[ ${NB}]?[a-z]{1,2}[ ${NB}]?/[ ${NB}]?\\1${E}`);
+/** '24 h/24', '7 j/7', '6 j/7': a count of hours or days per day or week. The whole match is the count N, never the denominator. */
+const ALWAYS = rx(`${B}(\\d{1,2})[ ${NB}]?[a-z]{1,2}[ ${NB}]?/[ ${NB}]?\\d{1,2}${E}`);
 
-function durationCand(text: string, start: number, end: number, value: number, unit: 'minute' | 'day'): Cand {
+function durationCand(text: string, start: number, end: number, value: number, unit: 'minute' | 'day', also?: number[]): Cand {
   const quote = text.slice(start, end);
   const num: NumStyle = { start, end, text: quote, kind: 'word', neg: false, decimals: 0 };
   const u: UnitSpan = { start, end, text: quote, key: unit === 'day' ? 'day' : 'minute', abbr: false, adj: false, hyphen: false };
   return {
-    fact: mkFact('duration', String(value), quote, start, unit),
+    fact: mkFact('duration', String(value), quote, start, unit, also === undefined ? undefined : { reason: 'a quincena is 14 or 15 days', candidates: also.map(String) }),
     d: { t: 'duration', num, unit: u, compound: true },
   };
 }
@@ -111,7 +113,7 @@ export function findIdioms(text: string, lang: Lang, mask: Mask): Cand[] {
     for (let m = ph.re.exec(text); m !== null; m = ph.re.exec(text)) {
       const minutes = typeof ph.minutes === 'number' ? ph.minutes : ph.minutes(m, lang);
       if (minutes === undefined) continue;
-      take(m.index, m.index + m[0].length, () => durationCand(text, m.index, m.index + m[0].length, minutes, ph.unit ?? 'minute'));
+      take(m.index, m.index + m[0].length, () => durationCand(text, m.index, m.index + m[0].length, minutes, ph.unit ?? 'minute', ph.also));
     }
   }
   const ord = QUARTER_ORDINALS[lang];

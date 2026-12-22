@@ -118,11 +118,76 @@ function cleanClockStart(text: string, i: number): boolean {
   return true;
 }
 
-/** A word for the part of the day after a spoken clock time, which settles am or pm. */
-const DAY_PART: Partial<Record<Lang, { re: RegExp; pm: (w: string) => boolean }>> = {
-  de: { re: /^[ \u00a0]+(?:am |in der |des )?(nachmittags?|abends?|vormittags?|morgens?|früh)(?![\p{L}])/iu, pm: (w) => /^(nachmittag|abend)/i.test(w) },
-  en: { re: /^[ \u00a0]+in the (morning|afternoon|evening)(?![\p{L}])/iu, pm: (w) => w.toLowerCase() !== 'morning' },
+export type DayPart = 'am' | 'pm' | 'night';
+
+/**
+ * Words after an hour that name the part of the day: um 9 Uhr abends, a las 7 de la mañana, à 7 heures du soir,
+ * at 7 in the evening. 'night' covers the hours around midnight.
+ */
+const DAY_PARTS: Record<Lang, { re: RegExp; part: (m: RegExpExecArray) => DayPart }[]> = {
+  de: [
+    {
+      re: /^[ \u00a0]+(?:(?:am|in der) (nachmittag|abend|vormittag|morgen|mittag)|(nachmittags|abends|vormittags|morgens|mittags|früh)|(nachts)|in der (nacht))(?![\p{L}])/iu,
+      part: (m) => {
+        const w = ((m[1] ?? m[2] ?? m[3] ?? m[4]) as string).toLowerCase();
+        if (w.startsWith('nacht')) return 'night';
+        return /^(?:vormittag|morgen|früh)/.test(w) ? 'am' : 'pm';
+      },
+    },
+  ],
+  en: [
+    {
+      re: /^[ \u00a0]+(?:in the (morning|afternoon|evening)|(at night|tonight))(?![\p{L}])/iu,
+      part: (m) => (m[2] !== undefined ? 'night' : (m[1] as string).toLowerCase() === 'morning' ? 'am' : 'pm'),
+    },
+  ],
+  fr: [
+    {
+      re: /^[ \u00a0]+(?:du (matin|soir)|de l['\u2019](après-midi|apres-midi)|de la (nuit))(?![\p{L}])/iu,
+      part: (m) => (m[3] !== undefined ? 'night' : (m[1] ?? '').toLowerCase() === 'matin' ? 'am' : 'pm'),
+    },
+  ],
+  es: [
+    {
+      re: /^[ \u00a0]+(?:de|por|en) la (mañana|tarde|noche|madrugada)(?![\p{L}])/iu,
+      part: (m) => {
+        const w = (m[1] as string).toLowerCase();
+        return w === 'noche' ? 'night' : w === 'tarde' ? 'pm' : 'am';
+      },
+    },
+  ],
 };
+
+export function dayPartAfter(text: string, pos: number, lang: Lang): { end: number; part: DayPart } | undefined {
+  const rest = text.slice(pos, pos + 40);
+  for (const d of DAY_PARTS[lang]) {
+    const m = d.re.exec(rest);
+    if (m !== null) return { end: pos + m[0].length, part: d.part(m) };
+  }
+  return undefined;
+}
+
+/**
+ * The 24 hour values an hour can have in a part of the day. One value settles it, several stay ambiguous,
+ * none means the hour and the part of the day disagree (15 Uhr morgens).
+ */
+export function hoursInPart(hour: number, part: DayPart): number[] {
+  if (hour < 0 || hour > 24) return [];
+  if (part === 'am') {
+    if (hour >= 1 && hour <= 11) return [hour];
+    if (hour === 12) return [0, 12];
+    return hour === 0 ? [0] : [];
+  }
+  if (part === 'pm') {
+    if (hour >= 1 && hour <= 11) return [hour + 12];
+    return hour === 12 || (hour >= 13 && hour <= 23) ? [hour] : [];
+  }
+  if (hour === 12 || hour === 0) return [0];
+  if (hour >= 1 && hour <= 5) return [hour];
+  if (hour >= 6 && hour <= 8) return [hour, hour + 12];
+  if (hour >= 9 && hour <= 11) return [hour + 12];
+  return hour >= 20 && hour <= 23 ? [hour] : [];
+}
 
 /**
  * Spoken clock times: 'halb acht' (7:30), 'Viertel nach drei' (3:15), 'Viertel vor neun' (8:45),
@@ -185,11 +250,13 @@ function spokenClock(text: string, i: number, lang: Lang): { end: number; value:
   const pm = pad2((h12 % 12) + 12);
   let end = e;
   let candidates = [`${am}:${minute}`, `${pm}:${minute}`];
-  const dp = DAY_PART[lang];
-  const m = dp?.re.exec(text.slice(e, e + 40));
-  if (dp !== undefined && m !== null && m !== undefined) {
-    end = e + m[0].length;
-    candidates = [dp.pm(m[1] as string) ? `${pm}:${minute}` : `${am}:${minute}`];
+  const dp = dayPartAfter(text, e, lang);
+  if (dp !== undefined) {
+    const hours = hoursInPart(h12, dp.part);
+    if (hours.length > 0) {
+      end = dp.end;
+      candidates = hours.map((h) => `${pad2(h)}:${minute}`);
+    }
   }
   return { end, value: candidates[0] as string, candidates };
 }
@@ -236,7 +303,7 @@ export function findClocks(text: string, lang: Lang, mask: Mask): Cand[] {
       const w = text.slice(i, e).toLowerCase();
       const hit = noon.find((x) => x.word === w);
       // 'midi' is also a region (le Midi): only the lower case word is a time.
-      if (hit !== undefined && !isDigit(text[i - 1]) && (hit.lowerOnly !== true || text.slice(i, e) === w)) {
+      if (hit !== undefined && !isDigit(text[i - 1]) && text[i - 1] !== '-' && text[e] !== '-' && (hit.lowerOnly !== true || text.slice(i, e) === w)) {
         const s = span(text, i, e);
         out.push({
           fact: mkFact('time', hit.value, s.text, i),

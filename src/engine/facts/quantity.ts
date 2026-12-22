@@ -27,6 +27,7 @@ import {
 } from './lexicon';
 import type { Amb, NumTok } from './numtokens';
 import { foldWord } from './numwords';
+import { dayPartAfter } from './times';
 import type { Profile } from './profile';
 import { hyphenWordEnd, isClaimed, isDigit, isGap, isLetter, letterEnd, type Mask, wordBefore } from './scan';
 
@@ -122,6 +123,8 @@ interface Q {
   form?: UnitForm;
   /** Hours and minutes written as 1h30 in a length of time. */
   hm?: Span;
+  /** A fraction written after the unit ('and a half', 'et demi'): its decimal value. */
+  frac?: string;
   time?: { mode: 'uhr' | 'ampm' | 'h'; marker: Span; pm?: boolean; minute?: Span };
   ord?: Span;
   /** Sign in front of the currency sign. */
@@ -203,6 +206,34 @@ const DURATION_LEAD: Record<Lang, Set<string>> = {
   de: new Set(),
   fr: new Set(['moins', 'plus', 'maximum', 'minimum', 'max', 'min', 'durée', 'duree', 'délai', 'delai', 'période', 'periode', 'environ', 'pendant', 'durant', 'toutes', 'tous', 'chaque', 'pour', 'sous', 'dans', 'sur', 'en']),
   es: new Set(['menos', 'más', 'mas', 'máximo', 'maximo', 'mínimo', 'minimo', 'duración', 'duracion', 'plazo', 'periodo', 'período', 'tiempo', 'aproximadamente', 'durante', 'cada', 'por', 'dentro', 'en', 'cerca']),
+};
+
+const GAP = '[ \\u00a0\\u202f]';
+const frac = (src: string, value: string): { re: RegExp; value: string } => ({ re: new RegExp(`^${GAP}${src}(?![\\p{L}\\p{N}])`, 'iu'), value });
+const UNIT_TAIL = `(?:${GAP}(?:stunde|stunden|tag|tage|woche|wochen|monat|monate|jahr|jahre|minute|minuten))?`;
+
+/** A fraction written right after the unit, which adds to the amount: 2 hours and a half is 2.5 hours. */
+const FRACTIONS: Record<Lang, { re: RegExp; value: string }[]> = {
+  en: [
+    frac('and (?:a|one) half', '0.5'),
+    frac('and (?:a|one) quarter', '0.25'),
+    frac('and three[- ]quarters', '0.75'),
+  ],
+  de: [
+    frac(`und (?:ein|eine|einer|einen|einem) halb(?:e|er|en|es|em)?${UNIT_TAIL}`, '0.5'),
+    frac('und (?:ein|eine|einer|einen|einem) viertel', '0.25'),
+    frac('und (?:ein|eine|einer|einen|einem) dreiviertel', '0.75'),
+  ],
+  fr: [
+    frac('et demi(?:e)?', '0.5'),
+    frac('et (?:un )?quart', '0.25'),
+    frac('et trois quarts', '0.75'),
+  ],
+  es: [
+    frac('y (?:medio|media)', '0.5'),
+    frac('y (?:un )?cuarto', '0.25'),
+    frac('y tres cuartos', '0.75'),
+  ],
 };
 
 /** Words that can follow 'une seconde' or 'un segundo' when it is a length of time. */
@@ -353,6 +384,8 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
    * the clock reading (jusqu'à 17 h).
    */
   const hourIsLength = (t: NumTok, ua: { unit: UnitSpan; end: number }): boolean => {
+    // 'à 3 heures de l'après-midi', 'a las 7 horas de la tarde': a part of the day makes it a clock time.
+    if (dayPartAfter(text, ua.end, lang) !== undefined) return false;
     const before = wordsBefore(text, t.start, 2);
     if (before.length === 2 && DURATION_LEAD[lang].has(before[0] as string)) return true;
     if (ua.unit.abbr) return false;
@@ -365,6 +398,15 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
     let j = pos;
     while (isGap(text[j])) j++;
     return text.slice(j, letterEnd(text, j)).toLowerCase();
+  };
+
+  /** 'and a half', 'et demi', 'y medio', 'und eine halbe': a fraction right after a length of time. */
+  const fractionAfter = (pos: number): { end: number; value: string } | undefined => {
+    for (const f of FRACTIONS[lang]) {
+      const m = f.re.exec(text.slice(pos, pos + 48));
+      if (m !== null) return { end: pos + m[0].length, value: f.value };
+    }
+    return undefined;
   };
 
   const analyze = (t: NumTok): Q => {
@@ -480,7 +522,7 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
       if (form.timeAmb === true) {
         const h = intHour(t);
         const prep = wordBefore(text, t.start);
-        if (h !== undefined && h <= 24 && preps.has(prep) && !hourIsLength(t, ua)) {
+        if (h !== undefined && h <= 24 && (preps.has(prep) || dayPartAfter(text, ua.end, lang) !== undefined) && !hourIsLength(t, ua)) {
           const minute = minutesAfter(ua.end, true);
           return {
             kind: 'time',
@@ -666,6 +708,12 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
         }
       }
     }
+    if (q.kind === 'duration' && q.hm === undefined && !q.inherited && q.unit !== undefined && !t.neg) {
+      const fr = fractionAfter(q.qe);
+      if (fr !== undefined) {
+        if (!isClaimed(mask, q.qe, fr.end)) q = { ...q, qe: fr.end, frac: fr.value };
+      }
+    }
     const cand = build(t, q);
     if (cand === undefined) continue;
     out.push(cand);
@@ -737,8 +785,9 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
           };
         }
         let unit = '';
+        const frac = q.frac;
         const r = mapAmb(t, (v) => {
-          const d = toDuration(v, key);
+          const d = toDuration(frac === undefined ? v : addDec(v, frac), key);
           if (d === undefined) return undefined;
           unit = d.unit;
           return d.value;
@@ -746,7 +795,7 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
         if (r === undefined) return undefined;
         // Spelled-out idioms: huit jours and acht Tage are a week, quinze jours and quince días two weeks.
         const idiom = t.word !== undefined && key === 'day' ? IDIOM_DAYS[lang][foldWord(t.word.text.toLowerCase())] : undefined;
-        if (idiom !== undefined && unit === 'day') r.value = String(idiom);
+        if (idiom !== undefined && unit === 'day' && frac === undefined) r.value = String(idiom);
         let amb = r.amb;
         if (amb !== undefined && (unit === '' || amb.candidates.length === 0)) amb = undefined;
         return { fact: mkFact('duration', r.value, quote, q.qs, unit, amb), d: { t: 'duration', num, unit: q.unit, compound: false } };

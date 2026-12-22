@@ -198,3 +198,51 @@ changed section is DIFFERS, German compounds and look-alikes, business days stay
 `src/engine/compare.ts`, `src/engine/facts/lexicon.ts`, `src/engine/facts/quantity.ts`,
 `src/engine/facts/internal.ts`, `src/engine/facts/format.ts`, `src/engine/facts/idioms.ts`,
 `test/engine/facts/durations.test.ts` (one row), `test/engine/cycle2-fixes.test.ts` (new), this file.
+
+## Review fixes (code review of the cycle 1 and 2 rules)
+
+Three blockers (false AGREES) and two major gaps found by the reviewer, fixed in this order. Every sentence of
+the review is a test in `test/engine/review-blockers.test.ts`. dev2 is unchanged by these fixes: 4 false alarms
+(2 pairs), 2 of 33 clean pairs flagged, 47 right verdicts, 1 other verdict, 0 missed, 1 needless CANNOT TELL.
+Engine, dev and dev2 tests: 332 run, 331 pass, 0 fail, 1 todo. Full `pnpm test`: 540 run, 539 pass, 0 fail, 1 todo.
+
+- **Blocker 1, German compounds** (`lexicon.ts` `deCompoundUnit`): a compound is a unit only when everything in
+  front of the ending (`tage`, `wochen`, `monate`, `stunden`, `minuten`, `arbeitstage`, `werktage`, ...) is made of
+  stems from an allowlist (`DE_UNIT_STEMS`: urlaub(s), feier, krank(heits), betrieb(s), ruhe, frei, sonder, ferien,
+  schul(ungs), arbeits, werk, kalender, and similar). `Viertelstunden`, `Doppelstunden`, `Halbtage`, `Halbstunden`,
+  `Doppelwochen`, `Dreiviertelstunden`, `Kilowattstunden`, `Amperestunden`, `Wattstunden`, `Megawattstunden` are
+  not in it, so they stay unread and nothing AGREES with `3 hours`. Weekday plurals (`Freitage`) stay excluded.
+- **Blocker 2, kinds hid swaps** (`compare.ts` `flagReordered`): the kind split (reference, year, ordinary) is
+  used only when every pair of the type and unit group has the same kind on both sides. If a pair changes kind,
+  the whole group is checked as one, as before cycle 2. When a reference became an ordinary number and an
+  ordinary number became a reference (`Section 3 lists 12 offices` against `3 Standorte stehen in Abschnitt 12`),
+  those pairs are CANNOT TELL. A single one-way change (`Article 12(3)` against `article 12, paragraphe 3`) is
+  not enough for that, because a swap needs both directions; it only joins the group check. The judge probe
+  `Section 3 applies to all 12 offices since 2019` against the natural German order stays AGREES.
+- **Blocker 3, month anywhere in the block** (`bridge.ts` `namesMonth`): the date bridge needs exactly one month
+  in the block of the plain numbers, it must be the month of the dates, it must stand within 4 words before the
+  range or 3 words after it, and no denial word (`nicht`, `no`, `not`, `sondern`, ...) may stand in front of it.
+  Both dates of the range must be in one month. Two months in the block (`en agosto ... en septiembre`), a month
+  far away, or `no de agosto` leave the facts unpaired.
+- **Major 4, fractions** (`quantity.ts` `fractionAfter`, `FRACTIONS`): `and a half`, `and a quarter`, `and three
+  quarters`, `et demi(e)`, `et quart`, `et trois quarts`, `y medio/a`, `y cuarto`, `y tres cuartos`, `und eine(r)
+  halbe(n)` (with an optional unit word), `und ein Viertel` directly after a length add to it: `un an et demi` is
+  18 months, `3 días y medio` 3.5 days, `una hora y cuarto` 75 minutes. The fact quote covers the fraction.
+- **Major 5, part of the day** (`times.ts` `dayPartAfter`, `hoursInPart`; `extract.ts` `applyDayPart`): after an hour,
+  `abends`, `nachmittags`, `morgens`, `früh`, `nachts`, `du soir`, `du matin`, `de l'après-midi`, `de la nuit`,
+  `de la tarde`, `de la mañana`, `de la noche`, `in the morning/afternoon/evening`, `at night` settle am or pm.
+  `9 Uhr abends` is 21:00, a bare `7 in the evening` or `a las 7 de la mañana` is a time, `12 noon` is one time.
+  `6 Uhr nachts` (open) and `15 Uhr morgens` (contradiction) are ambiguous, so CANNOT TELL. `à 3 heures de
+  l'après-midi` is a time, not a length. `après-midi` is no longer read as `midi`.
+- **Minor 1, 24/7** (`idioms.ts` `ALWAYS`): `N h/D` and `N j/D` give the number N whatever D is, never the
+  denominator. `24 h/24 et 6 j/7` against `24/7` now has 24 agree and 7 against 6 differ.
+
+Made CANNOT TELL instead of fixed:
+- A bare `Viertel vor neun` against `8:45 am` stays CANNOT TELL (no part of the day).
+- `una quincena` is now ambiguous (14 or 15 days) instead of 14, so it is CANNOT TELL against `a fortnight`
+  and against `14 days`. `quinze jours` and `quince días` still read as 14 (old idiom, unchanged).
+- `6 Uhr nachts` and an hour that its part of the day contradicts are CANNOT TELL.
+
+Known limits, left alone: plain numbers that equal each other across roles (`Open 9-17, lunch 12-13` against the
+two ranges named the other way round) still agree, as the engine does not read the words around a value;
+the part of the day is applied to the hour it follows, not to the start of a range (`5 bis 8 Uhr abends`).

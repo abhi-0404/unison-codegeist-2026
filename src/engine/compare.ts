@@ -183,42 +183,63 @@ function numberKind(ref: FactRef, blocks: Block[]): string {
   return '';
 }
 
-/** The kind of a matched pair of facts. When the two sides disagree the pair is an ordinary one. */
-function pairKind(f: Finding, texts: PairTexts): string {
-  const a = numberKind(f.source!, texts.source);
-  const b = numberKind(f.target!, texts.target);
-  return a === b ? a : '';
-}
-
 /**
  * Findings of one type and unit that sit in a different order in the translation are not
  * trusted: 'trial 14 days, refunds 30 days' against '30 Tage ... 14 Tage' may be a swap, and a
  * leftover pair next to a crossed agreeing pair would point a fix at the wrong place. Runs after
  * every pairing step, over AGREES and DIFFERS findings that have both a source and a target.
+ *
+ * Plain numbers are split by kind (reference, year, ordinary) only when the source and the target agree on the
+ * kind of every pair of the group. If one pair changes kind (a section number on one side, an ordinary number on
+ * the other) the whole group is checked as one. If a reference became an ordinary number and an ordinary number
+ * became a reference, the values may have changed roles, and those pairs are CANNOT TELL.
  */
 function flagReordered(done: Finding[], texts: PairTexts): Finding[] {
-  const groups = new Map<string, Finding[]>();
+  const byType = new Map<string, { f: Finding; src: string; tgt: string }[]>();
+  const reasons = new Map<Finding, string>();
   for (const f of done) {
     if ((f.verdict !== 'AGREES' && f.verdict !== 'DIFFERS') || !f.source || !f.target) continue;
-    const k = `${f.type}|${f.source.fact.unit ?? ''}|${pairKind(f, texts)}`;
-    const list = groups.get(k);
-    if (list) list.push(f);
-    else groups.set(k, [f]);
+    const src = numberKind(f.source, texts.source);
+    const tgt = numberKind(f.target, texts.target);
+    const k = `${f.type}|${f.source.fact.unit ?? ''}`;
+    const list = byType.get(k);
+    if (list) list.push({ f, src, tgt });
+    else byType.set(k, [{ f, src, tgt }]);
   }
-  const swapped = new Set<Finding>();
-  for (const list of groups.values()) {
+  const groups: Finding[][] = [];
+  for (const list of byType.values()) {
+    // A reference that became an ordinary number while an ordinary number became a reference: the values changed roles.
+    if (list.some((x) => x.src === 'ref' && x.tgt !== 'ref') && list.some((x) => x.src !== 'ref' && x.tgt === 'ref')) {
+      for (const x of list) {
+        if ((x.src === 'ref') !== (x.tgt === 'ref')) reasons.set(x.f, 'A section reference on one side is an ordinary number on the other, so the values may have changed roles');
+      }
+    }
+    if (list.every((x) => x.src === x.tgt)) {
+      const byKind = new Map<string, Finding[]>();
+      for (const x of list) {
+        const g = byKind.get(x.src);
+        if (g) g.push(x.f);
+        else byKind.set(x.src, [x.f]);
+      }
+      groups.push(...byKind.values());
+    } else groups.push(list.map((x) => x.f));
+  }
+  for (const list of groups) {
     const bySource = list
       .slice()
       .sort((x, y) => x.source!.blockIndex - y.source!.blockIndex || x.source!.fact.start - y.source!.fact.start);
     for (let i = 1; i < bySource.length; i++) {
       if (bySource[i]!.target!.fact.start < bySource[i - 1]!.target!.fact.start) {
-        for (const f of list) swapped.add(f);
+        for (const f of list) reasons.set(f, 'Same values, different order');
         break;
       }
     }
   }
-  if (swapped.size === 0) return done;
-  return done.map((f) => (swapped.has(f) ? cannotTell(f.source, f.target, 'Same values, different order') : f));
+  if (reasons.size === 0) return done;
+  return done.map((f) => {
+    const r = reasons.get(f);
+    return r === undefined ? f : cannotTell(f.source, f.target, r);
+  });
 }
 
 function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts): PairResult {
