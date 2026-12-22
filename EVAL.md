@@ -9,7 +9,7 @@ This file reports how well Unison's deterministic engine does on a frozen benchm
 - **The pairs are synthetic.** They are invented page pairs, not real Confluence pages. Every name, address and number is fictional. Any result here is a result on synthetic data. It is not a claim about real handbooks.
 - **72 pairs:** an English page against a German, French or Spanish page, 24 per language. Mix: 24 clean, 27 with planted errors, 21 traps. 60 problems are labelled (43 DIFFERS, 5 MISSING, 4 EXTRA, 8 CANNOT TELL). Source: [bench/README.md](bench/README.md).
 - **The benchmark was frozen before the rules were final.** Labels were written before and without running the engine. `bench/FROZEN.txt` holds the SHA-256 of each pairs file, and `pnpm bench` stops if a pair file changed.
-- **The benchmark has been run 13 times** (3 on 20 Dec, 10 on 22 Dec, listed under Results). Engine rules changed between runs, tuned on separate development sets, never on these pairs. Treat the numbers as a development result, not a blind test.
+- **The benchmark has been run 14 times** (3 on 20 Dec, 11 on 22 Dec, listed under Results). Engine rules changed between runs, tuned on separate development sets, never on these pairs. Treat the numbers as a development result, not a blind test.
 - **"Clean" means no labelled problem:** 24 clean pairs plus 11 trap pairs that carry no label make 35 pairs without a labelled problem.
 - **False alarms are the main weakness.** Unison flags many clean pairs, and a person has to review each one.
 - **Some labels are judgment calls.** [bench/README.md](bench/README.md) lists them.
@@ -40,7 +40,7 @@ From `bench/score.ts`:
 
 ## Results
 
-### Run 13, 22 Dec 2026 (current engine)
+### Run 14, 22 Dec 2026 (current engine, same numbers as run 13)
 
 Command: `pnpm bench` (from `app/`), after a day of fixes from an independent audit and a code review. The rules were tuned on `test/dev4/` and on the audit's own examples, never on these pairs.
 
@@ -79,7 +79,8 @@ The digit baseline only says that a pair differs somewhere. Unison names the fac
 | 10 | 22 Dec | `8 days` against "acht Tage" is CANNOT TELL | 52 | 3 | 22 | 27 | 15 |
 | 11 | 22 Dec | after the audit fixes: values that trade places between lines are CANNOT TELL | 48 | 3 | 22 | 27 | 15 |
 | 12 | 22 Dec | after code review fixes, line names decide swaps | 52 | 3 | 22 | 27 | 15 |
-| 13 | 22 Dec | re-sorted rows, French clock times, sort order, units (current engine) | 53 | 3 | 13 | 26 | 14 |
+| 13 | 22 Dec | re-sorted rows, French clock times, sort order, units | 53 | 3 | 13 | 26 | 14 |
+| 14 | 22 Dec | after the last code review (current engine) | 53 | 3 | 13 | 26 | 14 |
 
 Runs 1, 3 and 4 come from `docs/HANDOFF.md` and the lead's command output. Run 5 recorded only three numbers (in `docs/audit/claims-check.md`).
 
@@ -113,8 +114,8 @@ Command: `pnpm test` (from `app/`), 22 Dec 2026, after all of the day's changes.
 
 | Measure | 22 Dec 2026 |
 |---|---|
-| Tests | 857 |
-| Pass | 856 |
+| Tests | 861 |
+| Pass | 860 |
 | Fail | 0 |
 | Todo | 1 (`de-date-styles-swapped-order`, a safe CANNOT TELL) |
 

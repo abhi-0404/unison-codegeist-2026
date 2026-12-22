@@ -22,7 +22,6 @@ export interface SetRecord {
   translations: (Locale & { pageId: string })[];
   sample: boolean;
   createdAt: string;
-  createdBy?: string;
 }
 
 export interface PageLink {
@@ -33,7 +32,6 @@ export interface FixLogEntry {
   sourceId: string;
   targetId: string;
   at: string;
-  by?: string;
   findingKey: string;
   sourceVersion: number;
   targetVersion: number;
@@ -47,7 +45,6 @@ export interface SampleRecord {
   /** Random value of the caller that created the record, so cleanup never removes somebody else's. */
   token?: string;
   createdAt: string;
-  createdBy?: string;
   spaceId: string;
   /** Pages this app created, in creation order. Only these are ever deleted. */
   pages: { id: string; title: string }[];

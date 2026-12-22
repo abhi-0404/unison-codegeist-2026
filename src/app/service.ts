@@ -372,7 +372,6 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
           translations: [target],
           sample: false,
           createdAt: ports.now().toISOString(),
-          ...(ports.accountId ? { createdBy: ports.accountId } : {}),
         };
         try {
           await store.set(keys.set(sourceId), rec);
@@ -661,7 +660,6 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
       sourceId: ctx.source.id,
       targetId: ctx.target.id,
       at: ports.now().toISOString(),
-      ...(ports.accountId ? { by: ports.accountId } : {}),
       findingKey: String(input.key),
       sourceVersion: ctx.source.version.number,
       targetVersion: ctx.target.version.number,
@@ -802,7 +800,6 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
     const record: SampleRecord = {
       token: globalThis.crypto.randomUUID(),
       createdAt: ports.now().toISOString(),
-      ...(ports.accountId ? { createdBy: ports.accountId } : {}),
       spaceId,
       pages: [],
     };
@@ -857,7 +854,6 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
         translations,
         sample: true,
         createdAt: ports.now().toISOString(),
-        ...(ports.accountId ? { createdBy: ports.accountId } : {}),
       };
       const claims = memberIds(rec).map((id) => ({ key: keys.page(id), value: { sourceId: en.id } satisfies PageLink }));
       await store.transact({ set: [{ key: keys.set(en.id), value: rec }, ...claims] });

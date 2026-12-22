@@ -7,7 +7,7 @@
 - The pages are invented. They are not real Confluence pages, and every name, address and number is fictional (example.com only). Any result is a result on synthetic data.
 - Each pair holds the two pages in the small markup of `test/dev/markup.ts`, a list of expected findings, and a note.
 - Everything not listed in `expected` is expected to agree. An empty list is a clean pair.
-- The set is frozen. `FROZEN.txt` holds the SHA-256 of each pairs file. It was meant to be run once, after the rules were done. In practice it has been run 13 times while rules were tuned on separate development sets; `../EVAL.md` lists every run. Do not edit a pair to make the engine pass.
+- The set is frozen. `FROZEN.txt` holds the SHA-256 of each pairs file. It was meant to be run once, after the rules were done. In practice it has been run 14 times while rules were tuned on separate development sets; `../EVAL.md` lists every run. Do not edit a pair to make the engine pass.
 
 ## How labels were decided
 

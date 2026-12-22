@@ -342,8 +342,10 @@ describe('preview and apply fix', () => {
     assert.equal(view.set.pairs[0]?.counts?.differs, 0);
     const log = w.store.keys('fix:');
     assert.equal(log.length, 1);
-    const entry = await w.store.get<{ confirmed: boolean; oldText: string; by: string }>(log[0] as string);
-    assert.deepEqual([entry?.confirmed, entry?.oldText, entry?.by], [true, '14 Tage', 'acc-user']);
+    const entry = await w.store.get<{ confirmed: boolean; oldText: string }>(log[0] as string);
+    assert.deepEqual([entry?.confirmed, entry?.oldText], [true, '14 Tage']);
+    // The app stores no account IDs. Confluence already records who edited the page.
+    for (const key of w.store.keys('')) assert.doesNotMatch(JSON.stringify(await w.store.get(key)), /acc-(?:user|author|editor)/, key);
   });
 
   it('refuses when either page changed since the preview', async () => {

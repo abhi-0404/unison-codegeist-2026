@@ -73,6 +73,7 @@ Examples of CANNOT TELL: 1 month against 30 days, working days against calendar 
 - It never says a page is "correct". At most it says it found no differences in the facts it checks.
 - No LLM decides a verdict. The engine is deterministic TypeScript with no Forge imports.
 - It never changes a page on its own. The Rovo agent and MCP tools cannot write. A fix needs a preview and a person's click.
+- It stores no account IDs. Links, results and the fix log stay in Forge storage.
 - It does not read macros, images or other content it cannot parse. The result lists them under "Not checked".
 
 ## Architecture

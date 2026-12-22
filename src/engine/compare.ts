@@ -764,6 +764,8 @@ function readByName(done: Finding[], permuted: Set<Finding>, moved: Set<Finding>
   for (const k of flagged) {
     const lines = linesOf(places.get(k)!, extra);
     const type = places.get(k)![0]!.type;
+    // Comparing every name with every other is slow on very long tables: there the answer stays CANNOT TELL.
+    if (lines.length > 500) continue;
     const involved = lines.flatMap((l, i) => (l.findings.some((f) => permuted.has(f) || moved.has(f)) ? [i] : []));
     const match = matchLines(
       lines.map((l) => (l.whole ? lineLabel(pages.source.blocks[l.source]!, pages.sourceFacts[l.source] ?? [], type) : [])),
