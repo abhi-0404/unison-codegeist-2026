@@ -120,7 +120,7 @@ test('quote text for screen readers marks the fact', () => {
 });
 
 test('every error code has copy with a next step and no blame', () => {
-  assert.equal(ALL_ERROR_CODES.length, 8);
+  assert.equal(ALL_ERROR_CODES.length, 9);
   for (const code of ALL_ERROR_CODES) {
     const copy = errorCopy(code);
     assert.ok(copy.title.length > 0 && copy.body.length > 0, code);

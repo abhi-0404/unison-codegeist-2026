@@ -580,6 +580,15 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
     };
   }
 
+  async function readOnce(targetId: string): Promise<RemotePage | undefined> {
+    try {
+      return await user.getPage(targetId);
+    } catch (error) {
+      if (isNeedsAuth(error)) throw error;
+      return undefined;
+    }
+  }
+
   async function readBack(targetId: string, newVersion: number, fix: SuggestedFix) {
     let last: RemotePage | undefined;
     for (const wait of READ_BACK_WAITS) {
@@ -613,15 +622,32 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
       throw notSafe();
     }
     const newVersion = ctx.target.version.number + 1;
-    const written = await user.updatePage({
-      id: ctx.target.id,
-      title: ctx.target.title,
-      adf: newAdf,
-      versionNumber: newVersion,
-      message: `Unison: ${fix.oldText} changed to ${fix.newText} to match the ${LANG_NAME[ctx.sourceLoc.lang]} page`,
-    });
-    const wroteVersion = written.version.number;
-    const back = await readBack(ctx.target.id, wroteVersion, fix);
+    let wroteVersion: number;
+    let landed: RemotePage | undefined;
+    try {
+      const written = await user.updatePage({
+        id: ctx.target.id,
+        title: ctx.target.title,
+        adf: newAdf,
+        versionNumber: newVersion,
+        message: `Unison: ${fix.oldText} changed to ${fix.newText} to match the ${LANG_NAME[ctx.sourceLoc.lang]} page`,
+      });
+      wroteVersion = written.version.number;
+    } catch (error) {
+      // A refusal (conflict, no permission) is certain: nothing was written. A timeout or server error is not:
+      // the write may have landed. Read the page once to find out instead of claiming "nothing was changed".
+      if (isNeedsAuth(error) || !(error instanceof PortError) || error.kind !== 'TEMPORARY') throw error;
+      const now = await readOnce(ctx.target.id);
+      if (now?.adf && now.version.number >= newVersion && holdsFix(now.adf, fix)) {
+        landed = now;
+        wroteVersion = now.version.number;
+      } else if (now && now.version.number === ctx.target.version.number) {
+        throw error;
+      } else {
+        throw new AppError('MAYBE_SAVED', 'The change may have been saved. Check again before you try once more.');
+      }
+    }
+    const back = landed ? { page: landed, confirmed: true } : await readBack(ctx.target.id, wroteVersion, fix);
     // Not confirmed: show what was last read, never what was hoped for.
     const target = back.page ?? ctx.target;
 
@@ -705,6 +731,12 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
     return new AppError('BUSY', 'Sample pages are being changed right now. Wait a moment, then try again.');
   }
 
+  /** An unreadable timestamp counts as stale, so a damaged lock cannot block the screen for ever. */
+  function isStaleLock(lock: SampleLock): boolean {
+    const age = ports.now().getTime() - Date.parse(lock?.at);
+    return !Number.isFinite(age) || age >= SAMPLE_LOCK_STALE_MS;
+  }
+
   /**
    * One sample change at a time. The lock key is written with setIfAbsent, so only one caller can take it.
    * A lock older than SAMPLE_LOCK_STALE_MS was left by a call that died and is taken over.
@@ -713,13 +745,13 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
     const lock: SampleLock = { status, at: ports.now().toISOString(), token: globalThis.crypto.randomUUID() };
     if (await store.setIfAbsent(keys.sampleLock, lock)) return lock;
     const held = await store.get<SampleLock>(keys.sampleLock);
-    const age = held ? ports.now().getTime() - Date.parse(held.at) : Number.POSITIVE_INFINITY;
-    // An unreadable timestamp counts as stale, so a damaged lock cannot block the screen for ever.
-    if (held && Number.isFinite(age) && age < SAMPLE_LOCK_STALE_MS) throw busy();
-    // Re-read before removing, so a lock that somebody else took over in the meantime is left alone.
-    const again = await store.get<SampleLock>(keys.sampleLock);
-    if (again && again.token === held?.token) await store.delete(keys.sampleLock);
-    if (await store.setIfAbsent(keys.sampleLock, lock)) return lock;
+    if (held && !isStaleLock(held)) throw busy();
+    // Take over with one atomic swap. It answers with the lock it replaced, so of two callers that both saw the
+    // same stale lock only the first finds a stale (or no) lock there; the second finds the first one's fresh lock.
+    const previous = await store.swap<SampleLock>(keys.sampleLock, lock);
+    if (previous === undefined || isStaleLock(previous)) return lock;
+    // A live lock was there after all. Put it back and leave it alone.
+    await store.set(keys.sampleLock, previous);
     throw busy();
   }
 

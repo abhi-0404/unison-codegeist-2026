@@ -48,6 +48,10 @@ export class FakeSite {
   canEditFails = false;
   /** Every call as the person throws the Forge consent error, like a missing consent. */
   userNeedsConsent = false;
+  /** The next update is stored, but the call then fails like a timeout. */
+  failAfterWrite = false;
+  /** The next update fails like a timeout and stores nothing. */
+  failBeforeWrite = false;
   /** The next update answers with a version conflict. */
   conflictOnUpdate = false;
   /** Updates succeed but the body is not stored, so a read-back cannot confirm. */
@@ -186,6 +190,10 @@ export class FakeSite {
           site.conflictOnUpdate = false;
           throw new PortError('CONFLICT', 'version');
         }
+        if (site.failBeforeWrite) {
+          site.failBeforeWrite = false;
+          throw new PortError('TEMPORARY', 'timeout');
+        }
         site.writes++;
         if (site.dropWrites) return site.toRemote(p, { ...latest, number: input.versionNumber }, true);
         const next: StoredVersion = {
@@ -196,6 +204,10 @@ export class FakeSite {
           message: input.message,
         };
         p.versions.push(next);
+        if (site.failAfterWrite) {
+          site.failAfterWrite = false;
+          throw new PortError('TEMPORARY', 'timeout');
+        }
         return site.toRemote(p, next, true);
       },
       async deletePage(id) {
@@ -254,6 +266,11 @@ export class FakeStore implements StorePort {
     this.put(key, value);
     return true;
   }
+  async swap<T>(key: string, value: unknown): Promise<T | undefined> {
+    const text = this.data.get(key);
+    this.put(key, value);
+    return text === undefined ? undefined : (JSON.parse(text) as T);
+  }
   async delete(key: string): Promise<void> {
     this.data.delete(key);
   }
@@ -288,6 +305,7 @@ export function hookedStore(inner: StorePort, hooks: StoreHooks): StorePort {
     get: (key) => inner.get(key),
     list: (prefix) => inner.list(prefix),
     delete: (key) => inner.delete(key),
+    swap: (key, value) => inner.swap(key, value),
     transact: (op) => inner.transact(op),
     setIfAbsent: (key, value) => inner.setIfAbsent(key, value),
     async set(key, value) {

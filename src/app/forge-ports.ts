@@ -224,6 +224,11 @@ export const storePort: StorePort = {
       throw error;
     }
   },
+  async swap<T>(key: string, value: unknown) {
+    // OVERRIDE with returnValue PREVIOUS (@forge/kvs 2.1.5): one request that replaces the value and answers with the old one.
+    const result = await kvs.set<unknown, T>(key, value, { keyPolicy: 'OVERRIDE', returnValue: 'PREVIOUS' });
+    return result?.value ?? undefined;
+  },
   async delete(key) {
     await kvs.delete(key);
   },

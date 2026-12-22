@@ -57,6 +57,13 @@ const COPY: Record<ErrorCode, ErrorCopy> = {
     next: 'none',
     showMessage: true,
   },
+  MAYBE_SAVED: {
+    title: 'The change may have been saved',
+    tone: 'warning',
+    body: 'Unison could not confirm the write. Open the page and look, or check again, before you try once more.',
+    next: 'recheck',
+    showMessage: false,
+  },
   BUSY: {
     title: 'Another change is still running',
     tone: 'information',

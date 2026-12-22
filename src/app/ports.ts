@@ -87,6 +87,11 @@ export interface StorePort {
   /** Writes only when the key is free. Returns false when it already exists. */
   setIfAbsent(key: string, value: unknown): Promise<boolean>;
   delete(key: string): Promise<void>;
+  /**
+   * Writes the value and returns what was there before, in one atomic step. Undefined when the key was free.
+   * Lets two callers that both saw a stale lock find out which of them replaced it.
+   */
+  swap<T>(key: string, value: unknown): Promise<T | undefined>;
   /** All or nothing, at most 25 operations. */
   transact(op: StoreOp): Promise<void>;
   /** Every key that begins with the prefix, in key order. */

@@ -4,7 +4,7 @@ import type { ErrorCode, LinkedSet } from '../../app/contract';
 import { call } from '../api';
 import { useLoad, useSingleFlight } from '../hooks';
 import { overviewSentence, overviewTotals, type PairIds } from '../logic/overview';
-import { removalNotice } from '../logic/sample';
+import { OPEN_GERMAN_LABEL, createdNotice, removalNotice } from '../logic/sample';
 import { OVERVIEW_EMPTY, OVERVIEW_NO_MATCH, overviewState } from '../logic/states';
 import { ErrorNotice, LoadingBlock } from '../ui/Basics';
 import { ConfirmModal } from '../ui/ConfirmModal';
@@ -19,7 +19,7 @@ export function Home(): React.JSX.Element {
   const { state, reload } = useLoad(() => call('getOverview', {}), []);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<PairIds | null>(null);
-  const [notice, setNotice] = useState<{ title: string; body: string; partial?: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ title: string; body: string; partial?: boolean; openGerman?: PairIds } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [confirmingForget, setConfirmingForget] = useState(false);
   const [removeFailure, setRemoveFailure] = useState<{ code: ErrorCode; message: string } | null>(null);
@@ -75,6 +75,19 @@ export function Home(): React.JSX.Element {
 
   const noticeActions = notice
     ? [
+        ...(notice.openGerman
+          ? [
+              <SectionMessageAction
+                key="german"
+                onClick={() => {
+                  setOpen(notice.openGerman ?? null);
+                  setNotice(null);
+                }}
+              >
+                {OPEN_GERMAN_LABEL}
+              </SectionMessageAction>,
+            ]
+          : []),
         ...(notice.partial
           ? [
               <SectionMessageAction key="forget" onClick={() => setConfirmingForget(true)}>
@@ -114,8 +127,9 @@ export function Home(): React.JSX.Element {
                 <EmptyState header={OVERVIEW_EMPTY.header} description={OVERVIEW_EMPTY.description} headingLevel={2} />
                 <Box xcss={panel}>
                   <SamplePanel
-                    onCreated={() => {
-                      setNotice({ title: 'Sample pages created', body: 'Open one to see a result. The sets that need attention are listed first.' });
+                    onCreated={(created) => {
+                      const text = createdNotice(created);
+                      setNotice({ title: text.title, body: text.body, ...(text.openGerman ? { openGerman: text.openGerman } : {}) });
                       reload();
                     }}
                   />

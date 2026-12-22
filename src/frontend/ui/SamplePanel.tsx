@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Heading, Label, LoadingButton, Select, Stack, Text } from '@forge/react';
-import type { ErrorCode } from '../../app/contract';
+import type { ErrorCode, LinkedSet } from '../../app/contract';
 import { call } from '../api';
 import { useLoad, useSingleFlight } from '../hooks';
 import { SAMPLE_CREATING, SAMPLE_NO_SPACES, spacesState } from '../logic/states';
@@ -12,7 +12,7 @@ interface Option {
 }
 
 /** Creates the sample pages in a space the person picks. They go through the same check as real pages. */
-export function SamplePanel({ onCreated, headingLevel = 'h2' }: { onCreated: () => void; headingLevel?: 'h2' | 'h3' }): React.JSX.Element {
+export function SamplePanel({ onCreated, headingLevel = 'h2' }: { onCreated: (set: LinkedSet) => void; headingLevel?: 'h2' | 'h3' }): React.JSX.Element {
   const spaces = useLoad(() => call('listSpaces', {}), []);
   const [spaceId, setSpaceId] = useState('');
   const [touched, setTouched] = useState(false);
@@ -29,7 +29,7 @@ export function SamplePanel({ onCreated, headingLevel = 'h2' }: { onCreated: () 
     if (spaceId === '') return;
     void run(async () => {
       const result = await call('createSample', { spaceId });
-      if (result.ok) onCreated();
+      if (result.ok) onCreated(result.data);
       else setFailure({ code: result.code, message: result.message });
     });
   };

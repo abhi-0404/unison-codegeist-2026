@@ -1,3 +1,6 @@
+import type { LinkedSet } from '../../app/contract';
+import { pairIds, type PairIds } from './overview';
+
 /** What the person is told after "Remove sample pages". Pure, so the wording is tested. */
 export interface RemovalNotice {
   title: string;
@@ -20,4 +23,23 @@ export function removalNotice(removed: number, left: number | undefined): Remova
     };
   }
   return { title: 'Sample pages removed', body: 'Pages you linked yourself were not touched.', partial: false };
+}
+
+export const OPEN_GERMAN_LABEL = 'Open the German result';
+
+export interface CreatedNotice {
+  title: string;
+  body: string;
+  /** The German comparison of the new sample set, when the person can open it. */
+  openGerman: PairIds | null;
+}
+
+/** What the person is told after "Create sample pages", with a way straight to the German comparison. */
+export function createdNotice(set: LinkedSet): CreatedNotice {
+  const german = set.pairs.find((p) => p.target.access === 'ok' && p.target.page.lang === 'de');
+  return {
+    title: 'Sample pages created',
+    body: 'Open one to see a result. The sets that need attention are listed first.',
+    openGerman: german ? pairIds(german) : null,
+  };
 }

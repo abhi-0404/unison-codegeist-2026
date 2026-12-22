@@ -4,6 +4,8 @@ import type { Result } from '../../src/app/contract';
 import { createService } from '../../src/app/service';
 import { SAMPLE_LOCK_STALE_MS, keys } from '../../src/app/store';
 import type { SampleLock } from '../../src/app/store';
+import { PortError } from '../../src/app/ports';
+import type { StorePort } from '../../src/app/ports';
 import { rig, page } from './fakes';
 
 const EN = '# Appeals\nYou have 30 days to appeal a decision.';
@@ -175,5 +177,111 @@ describe('sample lock', () => {
     assert.equal(ok(created).sample, true);
     assert.equal(w.site.pages.size, 7, 'two seeded pages and the five sample pages');
     assert.equal(w.store.keys('set:').length, 1);
+  });
+});
+
+describe('sample lock takeover race', () => {
+  it('two callers that both see the same stale lock: exactly one runs, the other is BUSY and the winner keeps its lock', async () => {
+    const w = world();
+    ok(await w.svc.createSample({ spaceId: '10' }));
+    w.store.data.set(keys.sampleLock, JSON.stringify({ status: 'creating', at: new Date(w.site.clock - SAMPLE_LOCK_STALE_MS - 1).toISOString(), token: 'dead' }));
+    // Both callers start together, so both read the stale lock before either one swaps it.
+    const [a, b] = await Promise.all([createService(w.ports).forgetSample(), createService(w.ports).forgetSample()]);
+    const outcomes = [a, b].map((x) => (x.ok ? 'ran' : (x as { code: string }).code)).sort();
+    assert.deepEqual(outcomes, ['BUSY', 'ran'].sort());
+    assert.equal(w.store.data.has(keys.sampleLock), false, 'released by the winner only');
+  });
+
+  it('a live lock that was swapped away by a late taker is put back', async () => {
+    const w = world();
+    const live = { status: 'removing', at: w.site.now().toISOString(), token: 'live' };
+    // The first read sees a stale lock, then somebody else takes it over before our swap.
+    let reads = 0;
+    const store = {
+      ...w.store,
+      get: async (key: string) => {
+        if (key === keys.sampleLock && reads++ === 0) return { status: 'creating', at: new Date(w.site.clock - SAMPLE_LOCK_STALE_MS - 1).toISOString(), token: 'dead' };
+        return w.store.get(key);
+      },
+      setIfAbsent: (key: string, value: unknown) => w.store.setIfAbsent(key, value),
+      set: (key: string, value: unknown) => w.store.set(key, value),
+      swap: (key: string, value: unknown) => w.store.swap(key, value),
+      delete: (key: string) => w.store.delete(key),
+      transact: (op: Parameters<typeof w.store.transact>[0]) => w.store.transact(op),
+      list: <T,>(prefix: string) => w.store.list<T>(prefix),
+    } as unknown as StorePort;
+    w.store.data.set(keys.sampleLock, JSON.stringify(live));
+    const svc = createService({ ...w.ports, store });
+    assert.equal(code(await svc.forgetSample()), 'BUSY');
+    assert.equal(lockToken(w), 'live', 'the live holder keeps its lock');
+  });
+});
+
+function lockToken(w: ReturnType<typeof world>): string | undefined {
+  const text = w.store.data.get(keys.sampleLock);
+  return text ? (JSON.parse(text) as SampleLock).token : undefined;
+}
+
+describe('applyFix when the write call fails', () => {
+  async function prepared() {
+    const w = world();
+    ok(await w.svc.linkPages(input(w)));
+    const view = ok(await w.svc.checkPair({ sourceId: w.en, targetId: w.de }));
+    const f = view.findings.find((x) => x.fixable);
+    assert.ok(f);
+    const at = { key: f.key, sourceId: w.en, targetId: w.de, sourceVersion: view.source.version, targetVersion: view.target.version };
+    const newText = ok(await w.svc.previewFix(at)).newText;
+    return { w, at, newText };
+  }
+
+  it('the write landed but the call timed out: reported as applied and confirmed', async () => {
+    const { w, at, newText } = await prepared();
+    w.site.failAfterWrite = true;
+    const out = ok(await w.svc.applyFix({ ...at, newText }));
+    assert.equal(out.confirmed, true);
+    assert.equal(out.newVersion, at.targetVersion + 1);
+    assert.equal(out.pair.counts.differs, 0);
+    assert.equal(w.store.keys('fix:').length, 1, 'the fix is logged');
+  });
+
+  it('the write did not land: TEMPORARY as before, and the page is unchanged', async () => {
+    const { w, at, newText } = await prepared();
+    w.site.failBeforeWrite = true;
+    assert.equal(code(await w.svc.applyFix({ ...at, newText })), 'TEMPORARY');
+    assert.equal(w.site.current(w.de).number, at.targetVersion);
+    assert.equal(w.store.keys('fix:').length, 0);
+  });
+
+  it('the outcome cannot be read: MAYBE_SAVED says so in plain words', async () => {
+    const { w, at, newText } = await prepared();
+    w.site.failAfterWrite = true;
+    const user = { ...w.ports.user, getPage: async () => { throw new Error('down'); } };
+    const svc = createService({ ...w.ports, user });
+    // Reading the pair for the fix still needs getPages, which works; only the single read-back fails.
+    const result = await svc.applyFix({ ...at, newText });
+    assert.equal(code(result), 'MAYBE_SAVED');
+    assert.match((result as { ok: false; message: string }).message, /may have been saved/);
+  });
+
+  it('somebody else saved the page meanwhile and our text is not there: MAYBE_SAVED, never "nothing changed"', async () => {
+    const { w, at, newText } = await prepared();
+    const user = {
+      ...w.ports.user,
+      updatePage: async () => {
+        w.site.edit(w.de, page(DE));
+        throw new PortError('TEMPORARY', 'timeout');
+      },
+    };
+    const svc = createService({ ...w.ports, user });
+    assert.equal(code(await svc.applyFix({ ...at, newText })), 'MAYBE_SAVED');
+  });
+
+  it('a refusal is certain and is not second-guessed', async () => {
+    const { w, at, newText } = await prepared();
+    w.site.readOnly.add(w.de);
+    assert.equal(code(await w.svc.applyFix({ ...at, newText })), 'NO_WRITE_ACCESS');
+    w.site.readOnly.clear();
+    w.site.conflictOnUpdate = true;
+    assert.equal(code(await w.svc.applyFix({ ...at, newText })), 'PAGE_CHANGED');
   });
 });

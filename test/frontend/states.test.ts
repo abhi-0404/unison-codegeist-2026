@@ -15,6 +15,7 @@ import {
   readOnlyFix,
   spacesState,
 } from '../../src/frontend/logic/states';
+import { OPEN_GERMAN_LABEL, createdNotice } from '../../src/frontend/logic/sample';
 import { errorCopy } from '../../src/frontend/logic/errors';
 import { counts, hiddenMember, okMember, pair, quote, set } from './fixtures';
 
@@ -97,4 +98,28 @@ test('screens use the state helpers instead of their own checks', () => {
   assert.match(read('ui/FixModal.tsx'), /canApply\(/);
   assert.match(read('ui/CausePanel.tsx'), /causeSummary\(/);
   assert.match(read('ui/SamplePanel.tsx'), /spacesState\(/);
+});
+
+test('the sample success notice offers the German result, and only when it can be opened', () => {
+  const fr = okMember('t2', 'fr', 'Manuel');
+  const created = set('Handbook', [pair(fr), pair(de)]);
+  const notice = createdNotice(created);
+  assert.equal(notice.title, 'Sample pages created');
+  assert.deepEqual(notice.openGerman, { sourceId: 's1', targetId: 't1' });
+  assert.equal(OPEN_GERMAN_LABEL, 'Open the German result');
+  assert.equal(createdNotice(set('Handbook', [pair(fr)])).openGerman, null, 'no German page: no button');
+  assert.equal(createdNotice(set('Handbook', [pair(hiddenMember('de'))])).openGerman, null, 'a hidden German page is never offered');
+});
+
+test('Home shows the German action in the sample notice and opens that pair', () => {
+  const home = readFileSync(new URL('../../src/frontend/screens/Home.tsx', import.meta.url), 'utf8');
+  assert.match(home, /createdNotice\(created\)/);
+  assert.match(home, /\{OPEN_GERMAN_LABEL\}/);
+  assert.match(home, /setOpen\(notice\.openGerman \?\? null\)/);
+});
+
+test('MAYBE_SAVED asks for a check and does not say nothing changed', () => {
+  const copy = errorCopy('MAYBE_SAVED');
+  assert.equal(copy.next, 'recheck');
+  assert.doesNotMatch(copy.body, /Nothing was changed/);
 });

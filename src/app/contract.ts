@@ -132,6 +132,7 @@ export type ErrorCode =
   | 'PAGE_CHANGED' // a newer version exists: check again
   | 'NO_WRITE_ACCESS'
   | 'FIX_NOT_SAFE'
+  | 'MAYBE_SAVED' // a write failed in a way that may still have saved it: check before trying again
   | 'BUSY' // another sample change is running: wait and try again
   | 'TEMPORARY';
 
