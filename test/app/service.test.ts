@@ -335,7 +335,7 @@ describe('preview and apply fix', () => {
     // The source page was not touched.
     assert.equal(w.site.must(w.en).versions.length, 2);
 
-    // ignoreSelf drops our own event, so the stored result must already be current.
+    // The trigger drops our own event (selfGenerated), so the stored result must already be current.
     const view = ok(await w.svc.getPageView({ pageId: w.de }));
     if (view.state !== 'linked') throw new Error('linked');
     assert.equal(view.set.pairs[0]?.stale, false);

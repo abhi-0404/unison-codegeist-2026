@@ -58,6 +58,12 @@ describe('trigger', () => {
     assert.equal(w.site.calls.app + w.site.calls.user > 0, true);
   });
 
+  it('drops events caused by our own write (selfGenerated)', async () => {
+    const w = await world();
+    assert.equal(await w.svc.onPageUpdated({ ...event(w.en), selfGenerated: true }), 0);
+    assert.equal(w.queue.jobs.length, 0);
+  });
+
   it('does not touch Confluence at all', async () => {
     const w = await world();
     const before = { ...w.site.calls };

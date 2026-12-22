@@ -33,7 +33,7 @@ export function pairHeadline(counts: Counts, sourceName: string, targetName: str
     {
       key: 'differs',
       title: `${counts.differs} ${plural(counts.differs, 'fact differs', 'facts differ')} between ${sourceName} and ${targetName}`,
-      detail: `${counts.differs} differ`,
+      detail: `${counts.differs} ${plural(counts.differs, 'differs', 'differ')}`,
     },
     {
       key: 'missing',
@@ -54,17 +54,17 @@ export function pairHeadline(counts: Counts, sourceName: string, targetName: str
   const present = parts.filter((p) => counts[p.key] > 0);
   const [lead, ...rest] = present;
   const detailParts = rest.map((p) => p.detail);
-  if (counts.agrees > 0) detailParts.push(`${counts.agrees} agree`);
+  if (counts.agrees > 0) detailParts.push(`${counts.agrees} ${plural(counts.agrees, 'agrees', 'agree')}`);
   return { title: lead ? lead.title : '', detail: detailParts.join(', ') };
 }
 
 /** Short count line for lists: "2 differ, 1 missing, 12 agree". */
 export function countsLine(counts: Counts): string {
   const parts: string[] = [];
-  if (counts.differs > 0) parts.push(`${counts.differs} differ`);
+  if (counts.differs > 0) parts.push(`${counts.differs} ${plural(counts.differs, 'differs', 'differ')}`);
   if (counts.missing > 0) parts.push(`${counts.missing} missing`);
   if (counts.extra > 0) parts.push(`${counts.extra} extra`);
   if (counts.cannotTell > 0) parts.push(`${counts.cannotTell} cannot tell`);
-  if (counts.agrees > 0) parts.push(`${counts.agrees} agree`);
+  if (counts.agrees > 0) parts.push(`${counts.agrees} ${plural(counts.agrees, 'agrees', 'agree')}`);
   return parts.length > 0 ? parts.join(', ') : 'No facts found';
 }

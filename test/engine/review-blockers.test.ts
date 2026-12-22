@@ -91,8 +91,8 @@ test('major 5: a part of the day after an hour settles am or pm', () => {
   assert.deepEqual(ex('de', 'am Montag um 9 Uhr'), ['time:09:00=9 Uhr']);
 });
 
-test('minor 1: 6 j/7 is the number 6, never the denominator', () => {
-  assert.deepEqual(ex('fr', '24 h/24 et 6 j/7'), ['number:24=24 h/24', 'number:6=6 j/7']);
+test('minor 1: 6 j/7 is 6 days, never the denominator', () => {
+  assert.deepEqual(ex('fr', '24 h/24 et 6 j/7'), ['duration:1440/minute=24 h/24', 'duration:6/day=6 j/7']);
   assert.ok(!verdicts('Support 24/7.', 'Assistance 24 h/24 et 6 j/7.', 'fr').every((x) => x.startsWith('AGREES')));
   assert.deepEqual(verdicts('Support 24/7.', 'Assistance 24 h/24 et 7 j/7.', 'fr'), ['AGREES 24 > 24 h/24', 'AGREES 7 > 7 j/7']);
 });

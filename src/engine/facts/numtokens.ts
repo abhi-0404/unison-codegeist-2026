@@ -353,6 +353,11 @@ export function findNumTokens(text: string, lang: Lang, p: Profile, mask: Mask):
         i = end;
         continue;
       }
+      // French ordinals such as dix-septième are not the number ten.
+      if (lang === 'fr' && /(?:ième|ieme)s?$/.test(lower)) {
+        i = end;
+        continue;
+      }
       // Hyphenated runs: try each part (Zwei-Wochen-Frist).
       if (raw.includes('-') || raw.includes('\u2011')) {
         let s = i;

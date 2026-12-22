@@ -114,7 +114,7 @@ test('ambiguous fact with no counterpart is CANNOT TELL, not MISSING', () => {
   assert.deepEqual(g.map((x) => x.verdict), ['CANNOT TELL']);
 });
 
-test('different units for one type are CANNOT TELL: month against days, business days, symbol against code', () => {
+test('different units for one type are CANNOT TELL: month against days, business days; a dollar against a euro DIFFERS', () => {
   const a = 'Within 1 month';
   const b = 'Innerhalb 30 Tage';
   let f = run(
@@ -131,10 +131,18 @@ test('different units for one type are CANNOT TELL: month against days, business
   );
   assert.deepEqual(f.map((x) => x.verdict), ['CANNOT TELL']);
   const m = 'Costs $5';
-  const n = 'Kostet 5 USD';
+  const n = 'Kostet 5 EUR';
   f = run(
     [spec(m, mkFact(m, '$5', 'money', '5', '$'))],
-    [spec(n, mkFact(n, '5 USD', 'money', '5', 'USD'))],
+    [spec(n, mkFact(n, '5 EUR', 'money', '5', 'EUR'))],
+    [[0, 0]],
+  );
+  assert.deepEqual(f.map((x) => x.verdict), ['DIFFERS']);
+  // $ names several currencies: against US dollars it is the same amount only when the page itself writes USD.
+  const u = 'Kostet 5 USD';
+  f = run(
+    [spec(m, mkFact(m, '$5', 'money', '5', '$'))],
+    [spec(u, mkFact(u, '5 USD', 'money', '5', 'USD'))],
     [[0, 0]],
   );
   assert.deepEqual(f.map((x) => x.verdict), ['CANNOT TELL']);

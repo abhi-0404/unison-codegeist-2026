@@ -163,11 +163,12 @@ export function extractCands(block: Pick<Block, 'text' | 'kind' | 'spans'>, loca
     if (!inLink) out.push(c);
   }
 
+  // A list or section number at the start of a block (2.8.1 Scope) is not a fact, not even a version.
+  const lead = block.kind !== 'code' ? leadingNumbering(text, block.kind, monthTable(lang)) : 0;
+  if (lead > 0) claim(mask, 0, lead);
   out.push(...findCodes(text, mask));
 
   if (block.kind !== 'code') {
-    const lead = leadingNumbering(text, block.kind, monthTable(lang));
-    if (lead > 0) claim(mask, 0, lead);
     out.push(...findIdioms(text, lang, mask));
     out.push(...findDates(text, lang, profile, mask));
     for (const c of findClocks(text, lang, mask)) out.push(c);
@@ -179,7 +180,26 @@ export function extractCands(block: Pick<Block, 'text' | 'kind' | 'spans'>, loca
   inheritMeridian(text, out);
   applyDayPart(text, out, lang);
 
-  const sorted = out.sort((a, b) => {
+  // 'rund um die Uhr (24/7)': the words and the figures say the same thing once.
+  // Only when the figure is a 24/7 form, or is the whole bracket after the words: '(24 hours)', then nothing but punctuation.
+  const roundClock = (c: Cand): boolean => c.fact.type === 'duration' && c.fact.value === '1440' && /^(?:(?:around|round)[- ]the[- ]clock|rund[- ]um[- ]die[- ]uhr)$/i.test(c.fact.quote);
+  const dayLength = (c: Cand): boolean => !roundClock(c) && c.fact.type === 'duration' && c.fact.value === '1440' && c.fact.unit === 'minute';
+  const NEXT_TO = /^[ \u00a0]*\(?[ \u00a0]*$/;
+  const figureForm = (o: Cand): boolean => /^24[ \u00a0]?\/[ \u00a0]?7/.test(text.slice(o.fact.start, o.fact.start + 8)) || /^\d{1,2}[ \u00a0]?h[ \u00a0]?\/[ \u00a0]?24/i.test(text.slice(o.fact.start, o.fact.start + 8));
+  const figureEnd = (o: Cand): number => o.fact.start + (/^24[ \u00a0]?\/[ \u00a0]?7/.exec(text.slice(o.fact.start, o.fact.start + 8))?.[0].length ?? o.fact.end - o.fact.start);
+  const wholeBracket = (o: Cand): boolean => /^\)[ \u00a0]*[.,;:!?]?[ \u00a0]*$/.test(text.slice(o.fact.end)) && /\([ \u00a0]*$/.test(text.slice(0, o.fact.start));
+  const kept0 = out.filter(
+    (c) =>
+      !roundClock(c) ||
+      !out.some(
+        (o) =>
+          dayLength(o) &&
+          (figureForm(o) || wholeBracket(o)) &&
+          ((o.fact.start >= c.fact.end && NEXT_TO.test(text.slice(c.fact.end, o.fact.start))) || (figureEnd(o) <= c.fact.start && /^[ \u00a0]*[)]?[ \u00a0,;:]*$/.test(text.slice(figureEnd(o), c.fact.start)))),
+      ),
+  );
+
+  const sorted = kept0.sort((a, b) => {
     if (a.fact.start !== b.fact.start) return a.fact.start - b.fact.start;
     if ((a.href === true) !== (b.href === true)) return a.href === true ? -1 : 1;
     return a.fact.end - b.fact.end;

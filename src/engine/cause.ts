@@ -372,7 +372,7 @@ async function run(input: FindCauseInput, maxStates: number): Promise<Cause> {
     if (prepare) {
       const [a, b] = [await prep('source', s.sourceVersion), await prep('target', s.targetVersion)];
       const pairs = align(a.flat, b.flat, a.facts, b.facts);
-      const findings = compare(pairs, a.flat, b.flat, a.facts, b.facts);
+      const findings = compare(pairs, a.flat, b.flat, a.facts, b.facts, { source: source.locale.lang, target: target.locale.lang });
       work += alignCost(a.flat.blocks.length, b.flat.blocks.length) + a.flat.blocks.length + b.flat.blocks.length;
       return { source: a.flat, target: b.flat, sourceFacts: a.facts, targetFacts: b.facts, findings };
     }

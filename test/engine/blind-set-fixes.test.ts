@@ -83,7 +83,7 @@ test('cause 5: quantity words, phone numbers, versions and 24/7', () => {
   assert.deepEqual(ex('es', 'Versión 6.1'), ['code:v6.1=Versión 6.1']);
   assert.deepEqual(ex('fr', 'une seconde validation'), []);
   assert.deepEqual(ex('fr', 'attendez une seconde.'), ['duration:1/second=une seconde']);
-  assert.deepEqual(ex('fr', '24 h/24 et 7 j/7'), ['number:24=24 h/24', 'number:7=7 j/7']);
+  assert.deepEqual(ex('fr', '24 h/24 et 7 j/7'), ['duration:1440/minute=24 h/24', 'duration:7/day=7 j/7']);
   assert.deepEqual(ex('de', 'von 30 auf 45 Sekunden'), ['duration:0.5/minute=30', 'duration:0.75/minute=45 Sekunden']);
   assert.deepEqual(ex('es', 'el tercer trimestre'), ['number:3=tercer']);
   assert.deepEqual(verdicts('Staffed 24/7.', 'Joignable 24 h/24 et 7 j/7.', 'fr'), ['AGREES 24 > 24 h/24', 'AGREES 7 > 7 j/7']);

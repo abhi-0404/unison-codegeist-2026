@@ -49,7 +49,7 @@ test('headline leads with the worst finding', () => {
   assert.equal(pairHeadline(counts({ missing: 3 }), 'English', 'German').title, '3 facts are missing from German');
   assert.equal(pairHeadline(counts({ extra: 2 }), 'English', 'German').title, '2 facts appear only in German');
   assert.equal(pairHeadline(counts({ cannotTell: 1 }), 'English', 'German').title, 'Unison cannot tell whether 1 fact matches');
-  assert.equal(pairHeadline(counts({ cannotTell: 4, agrees: 1 }), 'English', 'German').detail, '1 agree');
+  assert.equal(pairHeadline(counts({ cannotTell: 4, agrees: 1 }), 'English', 'German').detail, '1 agrees');
 });
 
 test('headline for a pair with nothing wrong never claims the page is correct', () => {
@@ -66,6 +66,7 @@ test('plural and counts line', () => {
   assert.equal(plural(1, 'fact', 'facts'), 'fact');
   assert.equal(plural(0, 'fact', 'facts'), 'facts');
   assert.equal(countsLine(counts({ differs: 2, missing: 1, agrees: 12 })), '2 differ, 1 missing, 12 agree');
+  assert.equal(countsLine(counts({ differs: 1, missing: 1, agrees: 1 })), '1 differs, 1 missing, 1 agrees');
   assert.equal(countsLine(counts()), 'No facts found');
 });
 

@@ -1,7 +1,8 @@
 import type { Cand, Span } from './internal';
 import { mkFact } from './internal';
 import { normalizePhone } from './links';
-import { claim, isClaimed, isDigit, isGap, type Mask } from './scan';
+import { DATE_LEAD } from './idioms';
+import { claim, isClaimed, isDigit, isGap, wordBefore, type Mask } from './scan';
 
 /**
  * Identifiers whose digits are not numbers: HR-204, ISO 27001, Form 12B, v2.3.1, section signs,
@@ -29,6 +30,24 @@ const VERSION = new RegExp(
   `${NOT_ALNUM_BEFORE}(?:(?:Version|Versi\\u00f3n|version|versi\\u00f3n|Release|release)[ ${NB}](\\d{1,4}(?:\\.\\d{1,4}){1,3})|[vV](\\d{1,4}(?:\\.\\d{1,4}){0,3}))(?![\\p{L}\\p{N}_]|\\.\\d)`,
   'gu',
 );
+/**
+ * A bare number with three or four dotted parts: 2.8.1, 6.0.8, 192.168.1.1. Dates (12.01.2027, 1.12.24) and
+ * German thousands groups (1.000.000) are not versions.
+ */
+const BARE_VERSION = new RegExp(`(?<![\\p{L}\\p{N}_.,/-])(\\d{1,4}(?:\\.\\d{1,4}){2,3})(?![\\p{L}\\p{N}_/-]|[.,]\\d)`, 'gu');
+
+/** A three part number that reads like day.month.year is a date after a date word, and a version everywhere else. */
+function isBareVersion(text: string, start: number, id: string): boolean {
+  const parts = id.split('.');
+  if (parts.length === 3) {
+    const [d, m] = parts.map(Number) as [number, number, number];
+    if (parts[2]!.length === 4) return false;
+    if (parts[2]!.length === 2 && d >= 1 && d <= 31 && m >= 1 && m <= 12 && DATE_LEAD.has(wordBefore(text, start))) return false;
+  }
+  if (parts.slice(1).every((p) => p.length === 3)) return false;
+  return true;
+}
+
 const SECTION = new RegExp(`(§§?)[ ${NB}]?(\\d{1,4}[a-z]?(?:\\.\\d{1,4})?)${NOT_ALNUM_AFTER}`, 'gu');
 
 function span(text: string, start: number, end: number): Span {
@@ -43,6 +62,17 @@ function* matches(re: RegExp, text: string): Generator<RegExpExecArray> {
     if (m[0].length === 0) re.lastIndex++;
     m = re.exec(text);
   }
+}
+
+/** The number without a trailing group that starts with an opening bracket that is never closed. */
+function trimOpenBracket(text: string, start: number, end: number): { end: number; digits: number } | undefined {
+  const open = text.lastIndexOf('(', end);
+  if (open <= start || open >= end) return undefined;
+  let cut = open;
+  while (cut > start && !isDigit(text[cut - 1])) cut--;
+  if (cut <= start) return undefined;
+  const digits = text.slice(start, cut).replace(/\D/g, '').length;
+  return { end: cut, digits };
 }
 
 function findPhones(text: string, mask: Mask, out: Cand[]): void {
@@ -67,10 +97,23 @@ function findPhones(text: string, mask: Mask, out: Cand[]): void {
       } else break;
       e++;
     }
+    if (digits > 15) {
+      const t = trimOpenBracket(text, i, lastDigit);
+      if (t === undefined) continue;
+      lastDigit = t.end;
+      digits = t.digits;
+    }
     if (digits < 8 || digits > 15) continue;
-    const quote = text.slice(i, lastDigit);
-    // A closing bracket must have its opening bracket.
-    if ((quote.match(/\(/g)?.length ?? 0) !== (quote.match(/\)/g)?.length ?? 0)) continue;
+    let quote = text.slice(i, lastDigit);
+    // A closing bracket must have its opening bracket. A bracket that opens after the number and is cut off
+    // by it ("+33 4 72 00 11 22 (9:00-17:00)") is not part of the number.
+    if ((quote.match(/\(/g)?.length ?? 0) !== (quote.match(/\)/g)?.length ?? 0)) {
+      const t = trimOpenBracket(text, i, lastDigit);
+      if (t === undefined || t.digits < 8) continue;
+      lastDigit = t.end;
+      quote = text.slice(i, lastDigit);
+      if ((quote.match(/\(/g)?.length ?? 0) !== (quote.match(/\)/g)?.length ?? 0)) continue;
+    }
     const value = normalizePhone(quote);
     if (value === undefined || isClaimed(mask, i, lastDigit)) continue;
     out.push({ fact: mkFact('code', value, quote, i), d: { t: 'code', kind: 'phone' } });
@@ -80,7 +123,7 @@ function findPhones(text: string, mask: Mask, out: Cand[]): void {
 }
 
 const PHONE_LABEL = new RegExp(
-  '(?<![\\p{L}])(?:tel|t\u00e9l|telefon|telefone|tel\u00e9fono|t\u00e9l\u00e9phone|telephone|phone|fax|mobile|mobil|handy|hotline|whatsapp)\\.?[ :\u00a0\u202f]{0,3}((?:\\(?\\+?\\d[\\d ./()\u00a0\u202f-]{5,22}\\d))',
+  '(?<![\\p{L}])(?:(?:tel|t\u00e9l|telefon|telefone|tel\u00e9fono|t\u00e9l\u00e9phone|telephone|phone|fax|mobile|mobil|handy|hotline|whatsapp)\\.?|(?:call|ring|llame|llama|llamar|ll\u00e1menos|appelez|appeler|rufen|anrufen|ruf)(?:[ \u00a0\u202f]+(?:us|uns|nous|nos|al|le|la|an|auf|unter|au|el|on|at|to|number|nummer|num[e\u00e9]ro|n\u00famero))?)[ :\u00a0\u202f]{0,3}((?:\\(?\\+?\\d[\\d ./()\u00a0\u202f-]{5,22}\\d))',
   'giu',
 );
 /** Numbers that start with a zero and then run in groups of digits: 0800 555 777. A leading zero is never a quantity. */
@@ -144,6 +187,12 @@ export function findCodes(text: string, mask: Mask): Cand[] {
     const idStart = m.index + m[0].length - id.length;
     // A 'v' followed by digits only counts when it is a version: v2, v2.3.1.
     add(m.index, m.index + m[0].length, `v${id}`, { t: 'code', kind: 'prefixed', id: span(text, idStart, idStart + id.length) });
+  }
+  for (const m of matches(BARE_VERSION, text)) {
+    const id = m[1] as string;
+    if (!isBareVersion(text, m.index, id)) continue;
+    const start = m.index;
+    add(start, start + id.length, `v${id}`, { t: 'code', kind: 'prefixed', id: span(text, start, start + id.length) });
   }
   for (const m of matches(SECTION, text)) {
     const id = m[2] as string;

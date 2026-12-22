@@ -23,7 +23,7 @@ export const MORE_TYPES = 'more types';
 /** Most entries one side of notChecked expands to in a view. */
 export const MAX_NOT_CHECKED_SHOWN = 2000;
 /** Raise when engine output changes in a way that makes stored results wrong. */
-export const RESULT_REV = 2;
+export const RESULT_REV = 3;
 
 export function toCounts(counts: Record<Verdict, number>): Counts {
   return {

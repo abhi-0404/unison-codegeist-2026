@@ -36,7 +36,7 @@ export function checkPair(
   const sourceFacts = source.blocks.map((block) => extractFacts(block, sourceLocale));
   const targetFacts = target.blocks.map((block) => extractFacts(block, targetLocale));
   const pairs = align(source, target, sourceFacts, targetFacts);
-  const findings = compare(pairs, source, target, sourceFacts, targetFacts);
+  const findings = compare(pairs, source, target, sourceFacts, targetFacts, { source: sourceLocale.lang, target: targetLocale.lang });
   return {
     source,
     target,

@@ -246,8 +246,8 @@ const SECOND_TRAIL: Record<'fr' | 'es', Set<string>> = {
 const DURATION_TRAIL: Record<Lang, Set<string>> = {
   en: new Set(),
   de: new Set(),
-  fr: new Set(['par', 'de', 'd', 'chaque', 'maximum', 'minimum']),
-  es: new Set(['por', 'de', 'cada', 'como', 'máximo', 'maximo']),
+  fr: new Set(['par', 'de', 'd', 'chaque', 'maximum', 'minimum', 'avant', 'apr\u00e8s', 'apres']),
+  es: new Set(['por', 'de', 'cada', 'como', 'máximo', 'maximo', 'antes', 'despu\u00e9s', 'despues']),
 };
 
 /** am and pm after an hour. In German 'am' is the preposition (am Montag), so only 'a.m.' counts there. */
@@ -386,6 +386,8 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
   const hourIsLength = (t: NumTok, ua: { unit: UnitSpan; end: number }): boolean => {
     // 'à 3 heures de l'après-midi', 'a las 7 horas de la tarde': a part of the day makes it a clock time.
     if (dayPartAfter(text, ua.end, lang) !== undefined) return false;
+    // 'las 24 horas del día': a spelled-out 24 is a length. A clock reading of the end of the day is written 0:00 or 24 h.
+    if (!ua.unit.abbr && intHour(t) === 24) return true;
     const before = wordsBefore(text, t.start, 2);
     if (before.length === 2 && DURATION_LEAD[lang].has(before[0] as string)) return true;
     if (ua.unit.abbr) return false;
@@ -467,7 +469,14 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
       }
     }
     if (prefix !== undefined) {
-      const q: Q = { kind: 'money', qs: prefix.negBefore ? prefix.cur.start - 1 : prefix.cur.start, qe: cursor, cur: prefix.cur, negBefore: prefix.negBefore };
+      let pcur = prefix.cur;
+      // '$40 CAD' or '$40 (CAD)': a code right after the amount says which dollar it is.
+      const dollarCode = pcur.unit === '$' ? dollarCodeAt(text, cursor) : null;
+      if (dollarCode !== null) {
+        pcur = { ...pcur, unit: dollarCode.code };
+        cursor += dollarCode.len;
+      }
+      const q: Q = { kind: 'money', qs: prefix.negBefore ? pcur.start - 1 : pcur.start, qe: cursor, cur: pcur, negBefore: prefix.negBefore };
       if (mult !== undefined) q.mult = mult;
       if (t.start < q.qs) q.qs = t.start;
       return q;
@@ -480,8 +489,11 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
         if (rest.startsWith("d'") || rest.startsWith('d\u2019')) cp += 2;
         else if (rest.startsWith('de') && isGap(text[cp + 2])) cp += 3;
       }
-      const cur = isWord && !gapped ? undefined : currencySuffix(cp);
+      let cur = isWord && !gapped ? undefined : currencySuffix(cp);
       if (cur !== undefined) {
+        // '40 $ CAD' or '40 $ (CAD)': the code after a trailing dollar sign names the dollar.
+        const code = cur.unit === '$' ? dollarCodeAt(text, cur.end) : null;
+        if (code !== null) cur = { ...cur, unit: code.code, end: cur.end + code.len };
         const q: Q = { kind: 'money', qs: t.start, qe: cur.end, cur };
         if (mult !== undefined) q.mult = mult;
         return q;
@@ -843,3 +855,9 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
   }
 }
 
+/** A dollar code right after an amount: ' CAD', ' (CAD)'. Returns the code and how many characters it takes. */
+function dollarCodeAt(text: string, at: number): { code: string; len: number } | null {
+  const m = /^[ \u00a0\u202f]?(?:\((CAD|AUD|NZD|MXN|HKD|SGD|USD)\)|(CAD|AUD|NZD|MXN|HKD|SGD|USD)(?![\p{L}\p{N}]))/u.exec(text.slice(at, at + 7));
+  if (m === null) return null;
+  return { code: (m[1] ?? m[2]) as string, len: m[0].length };
+}

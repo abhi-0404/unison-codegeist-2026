@@ -1,5 +1,5 @@
 app:
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/46c2f15b-97a1-4382-91e2-a8e8d3424730
   runtime:
     name: nodejs22.x
   rovo:
@@ -38,8 +38,6 @@ modules:
       function: on-page-event
       events:
         - avi:confluence:updated:page
-      filter:
-        ignoreSelf: true
 
   consumer:
     - key: check-consumer
@@ -60,7 +58,8 @@ modules:
           title: Page ID
           type: string
           required: false
-          description: Confluence page ID or page address. Leave empty to use the page that is open.
+          description: Confluence page ID or page address. Leave empty to use the page
+            that is open.
     - key: list-mismatches
       name: List mismatches
       function: action-list
@@ -73,7 +72,8 @@ modules:
           title: Page ID
           type: string
           required: false
-          description: Confluence page ID or page address. Leave empty to use the page that is open.
+          description: Confluence page ID or page address. Leave empty to use the page
+            that is open.
     - key: explain-mismatch
       name: Explain mismatch
       function: action-explain
@@ -86,7 +86,8 @@ modules:
           title: Page ID
           type: string
           required: false
-          description: Confluence page ID or page address. Leave empty to use the page that is open.
+          description: Confluence page ID or page address. Leave empty to use the page
+            that is open.
         number:
           title: Mismatch number
           type: integer
@@ -96,7 +97,8 @@ modules:
           title: Quote
           type: string
           required: false
-          description: The exact quote of that mismatch from the list, used to detect a changed page.
+          description: The exact quote of that mismatch from the list, used to detect a
+            changed page.
 
   rovo:agent:
     - key: unison-agent

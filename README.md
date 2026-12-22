@@ -4,7 +4,7 @@ English says 30 days. German says 14 Tage. Both pages are live.
 
 Unison is a Forge app for Confluence. It compares the facts (numbers, dates, durations, prices, links, codes) in two language versions of a page, quotes both sides, shows which edit caused the difference, and helps a person fix it.
 
-Testing it? Start with [JUDGES.md](JUDGES.md). Measured results are in [EVAL.md](EVAL.md).
+Testing it? Start with [JUDGES.md](JUDGES.md). Measured results are in [EVAL.md](EVAL.md). The open agent skill is [skill.md](skill.md). License: [MIT](LICENSE).
 
 ## Who it is for
 
@@ -18,7 +18,7 @@ Many employers must keep the same rules in more than one language, and the law a
 - **Flanders, Belgium:** the language decree of 19 July 1973 requires Dutch for staff documents ([official text](https://codex.vlaanderen.be/PrintDocument.ashx?id=1000236)). Since 2014 a second-language employment contract is allowed, and the Dutch version prevails if the two differ ([law firm summary](https://lexgo.be/en/news-and-articles/2183-the-flemish-decree-on-the-use-of-languages-finally-amended)).
 - **California:** in *Juarez v. Wash Depot Holdings* (Court of Appeal, 2018), the English and Spanish versions of one employee handbook said different things, and the court refused to enforce the employer's arbitration agreement ([opinion](https://www4.courts.ca.gov/opinions/archive/B282667.PDF)). That difference was in a legal clause, which Unison does not check. Unison is narrower: it flags the numbers, dates, deadlines, money and codes that disagree.
 
-We found no published statistic on how often translated HR documents fall out of step, so we do not quote one. Sources and confidence notes: `research/2026-12-22-impact-evidence.md` in the project folder.
+We found no published statistic on how often translated HR documents fall out of step, so we do not quote one.
 
 ## What it does
 
@@ -78,7 +78,7 @@ Forge modules, from `manifest.yml`:
 |---|---|---|
 | `confluence:contentBylineItem` | `unison-byline` | Status on each page, and the dialog with the pair view. Uses `dynamicProperties` for the status text. |
 | `confluence:globalPage` | `unison-home` (route `unison`) | Overview, sample data. |
-| `trigger` | `page-updated` | Listens to `avi:confluence:updated:page` with `ignoreSelf: true`, so the app's own fixes do not loop. |
+| `trigger` | `page-updated` | Listens to `avi:confluence:updated:page` and receives every update. Events caused by the app's own fix are dropped by the `selfGenerated` flag, so they do not loop (see `onPageUpdated` in `src/app/service.ts`). |
 | `consumer` | `check-consumer` | Runs the background check from a queue. |
 | `action` | `check-translation`, `list-mismatches`, `explain-mismatch` | Read-only (`GET`) actions on the same engine. |
 | `rovo:agent` | `unison-agent` | Answers only from what the actions return. |
@@ -136,9 +136,6 @@ Engine:
 
 App:
 
-- A page the viewer cannot open still sends its page ID to the screen (no title, no counts).
-- Read-only viewers can link and unlink pages.
-- "Forget remaining sample pages" has no guard against a sample being created at the same time.
 - Page edit events can take up to 3 minutes to arrive, so a status can lag behind an edit. A result marked "Out of date" means a page changed after the last check.
 
 ## Project structure

@@ -2,7 +2,7 @@ import type { Lang } from '../types';
 import type { Cand, NumStyle, UnitSpan } from './internal';
 import { mkFact } from './internal';
 import { foldWord, numberWords } from './numwords';
-import { claim, isClaimed } from './scan';
+import { claim, isClaimed, wordBefore } from './scan';
 import type { Mask } from './scan';
 
 /**
@@ -53,12 +53,14 @@ const PHRASES: Record<Lang, Phrase[]> = {
     { re: rx(`${B}(?:(?:a|one) )?half(?: an |[- ])hour${E}`), minutes: 30 },
     { re: rx(`${B}(an|one|\\d{1,2}|two|three|four|five|six|seven|eight|nine|ten) (?:hours? and a half|and a half hours?)${E}`), minutes: HALF_PLUS('en') },
     { re: rx(`${B}(?:(?:a|one) )?fortnight${E}`), minutes: 14, unit: 'day' },
+    { re: rx(`${B}(?:around|round)[- ]the[- ]clock${E}`), minutes: 1440 },
   ],
   de: [
     { re: rx(`${B}(?:(?:ein|eine|einer|einen|einem) )?(?:drei|3)viertelstunde${E}`), minutes: 45 },
     { re: rx(`${B}(?:(?:ein|eine|einer|einen|einem|der|die) )?viertelstunde${E}`), minutes: 15 },
     { re: rx(`${B}(?:(?:ein|eine|einer|einen|einem) )?halbe[nrs]? stunde${E}`), minutes: 30 },
     { re: rx(`${B}(?:anderthalb|eineinhalb) stunden?${E}`), minutes: 90 },
+    { re: rx(`${B}rund[- ]um[- ]die[- ]uhr${E}`), minutes: 1440 },
     { re: rx(`${B}(zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn)einhalb stunden${E}`), minutes: HALF_PLUS('de') },
   ],
   fr: [
@@ -89,7 +91,11 @@ const ORDINAL_VALUE: Record<string, number> = {
 };
 
 /** '24 h/24', '7 j/7', '6 j/7': a count of hours or days per day or week. The whole match is the count N, never the denominator. */
-const ALWAYS = rx(`${B}(\\d{1,2})[ ${NB}]?[a-z]{1,2}[ ${NB}]?/[ ${NB}]?\\d{1,2}${E}`);
+const ALWAYS = rx(`${B}(\\d{1,2})[ ${NB}]?([a-z]{1,2})[ ${NB}]?/[ ${NB}]?(\\d{1,2})${E}`);
+
+/** '24/7': round the clock and every day. Two lengths, 24 hours and 7 days. A date is written with a year or after a date word. */
+const ROUND_THE_CLOCK = rx(`${B}24[ ${NB}]?/[ ${NB}]?7(?![\\p{L}\\p{N}]|[/.\\-]\\d)`);
+export const DATE_LEAD = new Set(['on', 'until', 'till', 'by', 'before', 'after', 'from', 'since', 'am', 'vom', 'bis', 'ab', 'den', 'zum', 'vor', 'nach', 'seit', 'le', 'du', 'au', 'depuis', 'avant', 'apr\u00e8s', 'apres', 'd\u00e8s', 'dès', 'el', 'del', 'al', 'hasta', 'desde', 'antes', 'despu\u00e9s', 'despues', 'dia', 'd\u00eda']);
 
 function durationCand(text: string, start: number, end: number, value: number, unit: 'minute' | 'day', also?: number[]): Cand {
   const quote = text.slice(start, end);
@@ -132,11 +138,30 @@ export function findIdioms(text: string, lang: Lang, mask: Mask): Cand[] {
       });
     }
   }
+  ROUND_THE_CLOCK.lastIndex = 0;
+  for (let m = ROUND_THE_CLOCK.exec(text); m !== null; m = ROUND_THE_CLOCK.exec(text)) {
+    const start = m.index;
+    const end = start + m[0].length;
+    if (isClaimed(mask, start, end) || DATE_LEAD.has(wordBefore(text, start))) continue;
+    const slash = text.indexOf('/', start);
+    out.push(durationCand(text, start, start + 2, 24 * 60, 'minute'));
+    out.push(durationCand(text, text.indexOf('7', slash), end, 7, 'day'));
+    claim(mask, start, end);
+  }
   if (lang === 'fr' || lang === 'es') {
     ALWAYS.lastIndex = 0;
     for (let m = ALWAYS.exec(text); m !== null; m = ALWAYS.exec(text)) {
       const start = m.index;
       const end = start + m[0].length;
+      const letter = (m[2] as string).toLowerCase();
+      // Only the round-the-clock forms: 24 h/24 and 7 j/7. 7 j/30 and 24 h/12 are something else.
+      if ((letter === 'h' && m[3] === '24') || ((letter === 'j' || letter === 'd') && m[3] === '7')) {
+        // 24 h/24 is 24 hours, 7 j/7 is 7 days.
+        take(start, end, () =>
+          letter === 'h' ? durationCand(text, start, end, Number(m[1]) * 60, 'minute') : durationCand(text, start, end, Number(m[1]), 'day'),
+        );
+        continue;
+      }
       take(start, end, () => {
         const quote = text.slice(start, end);
         const num: NumStyle = { start, end, text: quote, kind: 'digits', neg: false, decimals: 0 };

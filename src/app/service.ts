@@ -671,7 +671,7 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
       console.warn('unison: could not save the fix log entry');
     }
 
-    // Our own write does not reach the trigger (ignoreSelf), so update the stored result here.
+    // The trigger drops our own write (selfGenerated), so update the stored result here.
     const next: PairCtx = { ...ctx, target };
     let pair: PairView;
     try {
@@ -913,7 +913,11 @@ export function createService(ports: Ports, engine: Engine = realEngine) {
   /** Trigger side: cheap lookup, then queue IDs. */
   async function onPageUpdated(event: {
     content?: { id?: unknown; type?: unknown; status?: unknown; version?: { number?: unknown } };
+    selfGenerated?: unknown;
   }): Promise<number> {
+    // The manifest filter ignoreSelf works only for Jira events, so our own writes are dropped here.
+    // applyFix already stored the new result after its read-back.
+    if (event?.selfGenerated === true) return 0;
     const content = event?.content;
     const id = content?.id === undefined ? undefined : String(content.id);
     if (!id || !isPageId(id)) return 0;

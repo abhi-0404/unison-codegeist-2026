@@ -6,7 +6,9 @@
  * the rest are MISSING or EXTRA. When unsure the answer is CANNOT TELL, never AGREES.
  */
 import { bridgeRanges } from './bridge';
-import type { AlignedPair, Block, Fact, FactRef, FactType, Finding, FlatDoc, Verdict } from './types';
+import { bridgeWords, type Window } from './bridgewords';
+import { ageCueBefore, asDuration, sameUnitFamily, unitWordAfter, yearsWritten } from './equiv';
+import type { AlignedPair, Block, Fact, FactRef, FactType, Finding, FlatDoc, Lang, Verdict } from './types';
 
 const TYPED_WITH_UNIT: FactType[] = ['money', 'percent', 'duration'];
 
@@ -110,6 +112,15 @@ function cannotTell(source: FactRef | undefined, target: FactRef | undefined, re
 interface PairTexts {
   source: Block[];
   target: Block[];
+  /** Languages of the two pages. Without them the checks that read words next to a fact are skipped. */
+  sourceLang?: Lang;
+  targetLang?: Lang;
+}
+
+/** Where the words of one pair sit: the blocks of the pair, or one cell of a table row. */
+interface PairWindows {
+  source: Window[];
+  target: Window[];
 }
 
 /** Result of comparing one aligned pair. missing and extra wait for the page-wide check. */
@@ -136,10 +147,25 @@ function durationsCannotMatch(a: Fact, b: Fact): boolean {
   return x !== undefined && y !== undefined && (x[1] < y[0] || y[1] < x[0]);
 }
 
+/** Symbols that name more than one currency, with the codes each may stand for. */
+const SHARED_SYMBOLS: Record<string, string[]> = {
+  $: ['USD', 'CAD', 'AUD', 'NZD', 'MXN', 'HKD', 'SGD'],
+  '\u00a5': ['JPY', 'CNY'],
+  kr: ['SEK', 'NOK', 'DKK', 'ISK'],
+};
+
+/** True when a shared symbol ($, \u00a5, kr) may be the named currency on the other side. Any other unit pair is a real currency change. */
+function maybeSameCurrency(x: string | undefined, y: string | undefined): boolean {
+  if (x === undefined || y === undefined) return true;
+  return (SHARED_SYMBOLS[x]?.includes(y) ?? false) || (SHARED_SYMBOLS[y]?.includes(x) ?? false);
+}
+
 function pairLeftover(s: FactRef, t: FactRef): Finding {
   const a = s.fact;
   const b = t.fact;
   if (a.unit !== b.unit && durationsCannotMatch(a, b)) return finding('DIFFERS', a.type, s, t);
+  // Two different currencies are never the same amount; only '$' against one named dollar is unknown.
+  if (a.unit !== b.unit && a.type === 'money' && b.type === 'money' && !maybeSameCurrency(a.unit, b.unit)) return finding('DIFFERS', a.type, s, t);
   if (a.unit !== b.unit) {
     return cannotTell(s, t, `Units differ (${unitName(a)} against ${unitName(b)}), so the values cannot be compared exactly.`);
   }
@@ -242,14 +268,50 @@ function flagReordered(done: Finding[], texts: PairTexts): Finding[] {
   });
 }
 
-function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts): PairResult {
+/**
+ * Two plain numbers with the same value that name different units a few words later ('5 unused days' and
+ * '5 ungenutzte Wochen'). They must not agree.
+ */
+function unitClash(a: FactRef, b: FactRef, texts: PairTexts): boolean {
+  const { sourceLang, targetLang } = texts;
+  if (sourceLang === undefined || targetLang === undefined) return false;
+  const plain = (f: Fact): boolean => f.type === 'number' && f.unit === undefined && !f.ambiguous;
+  if (!plain(a.fact) || !plain(b.fact)) return false;
+  const ka = unitWordAfter(texts.source[a.blockIndex]?.text ?? '', a.fact.end, sourceLang);
+  const kb = unitWordAfter(texts.target[b.blockIndex]?.text ?? '', b.fact.end, targetLang);
+  return ka !== undefined && kb !== undefined && !sameUnitFamily(ka, kb);
+}
+
+/**
+ * A plain number on one side and a length of time on the other. These are guesses about words, so the answer is never
+ * AGREES. 'cannot' when the plain number is the same length with its unit named a few words away ('5 unused days' and
+ * '5 días'), an age that the other side gives in years ('under 25' and 'unter 25 Jahren') or only the digits match,
+ * and undefined when they are unrelated.
+ */
+function plainAgainstDuration(plain: FactRef, plainSide: 'source' | 'target', typed: Fact, texts: PairTexts): 'cannot' | undefined {
+  const x = plain.fact;
+  const lang = plainSide === 'source' ? texts.sourceLang : texts.targetLang;
+  const text = (plainSide === 'source' ? texts.source : texts.target)[plain.blockIndex]?.text ?? '';
+  if (lang !== undefined && x.unit === undefined && !x.ambiguous && !typed.ambiguous) {
+    const key = unitWordAfter(text, x.end, lang);
+    if (key !== undefined) {
+      const d = asDuration(x, key);
+      if (d !== undefined && d.value === typed.value && d.unit === typed.unit) return 'cannot';
+    }
+    const years = yearsWritten(typed);
+    if (years !== undefined && years === x.value && /^\d{1,3}$/.test(x.quote) && ageCueBefore(text, x.start, lang)) return 'cannot';
+  }
+  return x.value === typed.value ? 'cannot' : undefined;
+}
+
+function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts, win?: PairWindows): PairResult {
   const res: PairResult = { done: [], missing: [], extra: [] };
   if (sRefs.length === 0 && tRefs.length === 0) return res;
   if (sRefs.length === 1 && tRefs.length === 1) {
     // Fast path for the common case of one fact on each side.
     const x = sRefs[0]!;
     const y = tRefs[0]!;
-    if (!x.fact.ambiguous && !y.fact.ambiguous && keyOf(x.fact) === keyOf(y.fact)) {
+    if (!x.fact.ambiguous && !y.fact.ambiguous && keyOf(x.fact) === keyOf(y.fact) && !unitClash(x, y, texts)) {
       res.done.push(finding('AGREES', x.fact.type, x, y));
       return res;
     }
@@ -269,7 +331,7 @@ function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts): Pair
   for (const s of S) {
     if (s.ref.fact.ambiguous) continue;
     const list = byKey.get(keyOf(s.ref.fact));
-    const t = list?.find((x) => !x.used);
+    const t = list?.find((x) => !x.used && !unitClash(s.ref, x.ref, texts));
     if (t) {
       s.used = true;
       t.used = true;
@@ -306,19 +368,37 @@ function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts): Pair
   const plainVsTyped = (a: Side[], b: Side[], aIsSource: boolean): void => {
     for (const x of a) {
       if (x.used || x.ref.fact.type !== 'number') continue;
-      const y = b.find((o) => !o.used && TYPED_WITH_UNIT.includes(o.ref.fact.type) && o.ref.fact.value === x.ref.fact.value);
+      let kind: 'cannot' | undefined;
+      const y = b.find((o) => {
+        if (o.used || !TYPED_WITH_UNIT.includes(o.ref.fact.type)) return false;
+        kind = o.ref.fact.type === 'duration' ? plainAgainstDuration(x.ref, aIsSource ? 'source' : 'target', o.ref.fact, texts) : o.ref.fact.value === x.ref.fact.value ? 'cannot' : undefined;
+        return kind !== undefined;
+      });
       if (!y) continue;
       x.used = true;
       y.used = true;
+      const [sr, tr] = aIsSource ? [x.ref, y.ref] : [y.ref, x.ref];
       res.done.push(
-        aIsSource
-          ? cannotTell(x.ref, y.ref, 'A plain number on one side matches a value with a unit on the other.')
-          : cannotTell(y.ref, x.ref, 'A plain number on one side matches a value with a unit on the other.'),
+        cannotTell(sr, tr, 'A plain number on one side matches a value with a unit on the other.'),
       );
     }
   };
   plainVsTyped(S, T, true);
   plainVsTyped(T, S, false);
+
+  // 3b. Facts that say the same in other words: version codes, ordinals, the article for one.
+  if (win !== undefined) {
+    res.done.push(
+      ...bridgeWords(
+        S,
+        T,
+        texts.source,
+        texts.target,
+        { ...(texts.sourceLang !== undefined ? { sourceLang: texts.sourceLang } : {}), ...(texts.targetLang !== undefined ? { targetLang: texts.targetLang } : {}), ...win },
+        finding,
+      ),
+    );
+  }
 
   // 4. Leftovers of one type.
   const order: FactType[] = [];
@@ -372,8 +452,24 @@ function cellOf(starts: number[], pos: number): number {
   return c;
 }
 
-/** Compare a pair of blocks. Table rows with the same number of cells are compared cell by cell. */
-function comparePairOf(sb: Block | undefined, tb: Block | undefined, sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts): PairResult {
+/**
+ * Compare a pair of blocks. Table rows with the same number of cells are compared cell by cell.
+ * `sBlocks` are the source blocks of the pair (more than one for a merge), `tBlock` the target block.
+ */
+function comparePairOf(
+  sb: Block | undefined,
+  tb: Block | undefined,
+  sRefs: FactRef[],
+  tRefs: FactRef[],
+  texts: PairTexts,
+  sBlocks: number[],
+  tBlock: number,
+): PairResult {
+  const whole = (b: Block): Window => ({ block: b.index, start: 0, end: b.text.length });
+  const winFull: PairWindows = {
+    source: sBlocks.map((i) => whole(texts.source[i] as Block)),
+    target: [whole(texts.target[tBlock] as Block)],
+  };
   if (sb?.kind === 'tableRow' && tb?.kind === 'tableRow') {
     const ss = cellStarts(sb.text);
     const ts = cellStarts(tb.text);
@@ -383,8 +479,14 @@ function comparePairOf(sb: Block | undefined, tb: Block | undefined, sRefs: Fact
       const tCells: FactRef[][] = Array.from({ length: ts.length + 1 }, () => []);
       for (const x of sRefs) sCells[cellOf(ss, x.fact.start)]!.push(x);
       for (const x of tRefs) tCells[cellOf(ts, x.fact.start)]!.push(x);
+      const bounds = (starts: number[], c: number, len: number): [number, number] => [c === 0 ? 0 : starts[c - 1]!, c < starts.length ? starts[c]! - 3 : len];
       for (let c = 0; c <= ss.length; c++) {
-        const r = comparePair(sCells[c]!, tCells[c]!, texts);
+        const [s0, s1] = bounds(ss, c, sb.text.length);
+        const [t0, t1] = bounds(ts, c, tb.text.length);
+        const r = comparePair(sCells[c]!, tCells[c]!, texts, {
+          source: [{ block: sb.index, start: s0, end: s1 }],
+          target: [{ block: tb.index, start: t0, end: t1 }],
+        });
         out.done.push(...r.done);
         out.missing.push(...r.missing);
         out.extra.push(...r.extra);
@@ -392,7 +494,7 @@ function comparePairOf(sb: Block | undefined, tb: Block | undefined, sRefs: Fact
       return out;
     }
   }
-  return comparePair(sRefs, tRefs, texts);
+  return comparePair(sRefs, tRefs, texts, winFull);
 }
 
 const WEAK_REASON = 'The alignment of these blocks is weak, so they may not belong together.';
@@ -413,11 +515,14 @@ export function compare(
   target: FlatDoc,
   sourceFacts: Fact[][],
   targetFacts: Fact[][],
+  langs?: { source: Lang; target: Lang },
 ): Finding[] {
   const done: Finding[] = [];
-  const missing: Finding[] = [];
-  const extra: Finding[] = [];
+  let missing: Finding[] = [];
+  let extra: Finding[] = [];
   const targetAnchor: number[] = [];
+  /** The block on the other side that a missing or extra fact was compared against. */
+  const partner = new Map<Finding, number>();
 
   for (const p of pairs) {
     if (p.source !== undefined && p.target !== undefined) {
@@ -429,8 +534,12 @@ export function compare(
         target.blocks[p.target],
         sRefs,
         refsOf(p.target, targetFacts),
-        { source: source.blocks, target: target.blocks },
+        { source: source.blocks, target: target.blocks, ...(langs ? { sourceLang: langs.source, targetLang: langs.target } : {}) },
+        [p.source, ...(p.merged ?? [])],
+        p.target,
       );
+      for (const f of res.missing) partner.set(f, p.target);
+      for (const f of res.extra) partner.set(f, p.source);
       if (p.weak) {
         for (const f of [...res.done, ...res.missing, ...res.extra]) {
           done.push(cannotTell(f.source, f.target, WEAK_REASON));
@@ -454,6 +563,21 @@ export function compare(
       }
     }
   }
+
+  // A code that one side repeats in a line and the other keeps only in a heading or another line of the same
+  // section (a product code in the heading and in the first sentence) is not a lost fact: the code is still there.
+  const keptNearby = (doc: FlatDoc, facts: Fact[][], block: number | undefined, key: string): boolean => {
+    const b = block === undefined ? undefined : doc.blocks[block];
+    if (b === undefined) return false;
+    // Only the nearest heading of the block, and never a phone number: a sibling line, a table row or a higher
+    // heading that holds the same code does not say that this line still holds it.
+    if (/^code\|\+?\d{6,}\|/.test(key)) return false;
+    const heading = b.section.at(-1);
+    const o = heading === undefined ? undefined : doc.blocks[heading];
+    return o !== undefined && o.kind === 'heading' && o.index !== b.index && (facts[o.index] ?? []).some((x) => x.type === 'code' && !x.ambiguous && keyOf(x) === key);
+  };
+  missing = missing.filter((m) => m.source!.fact.type !== 'code' || m.source!.fact.ambiguous || !keptNearby(target, targetFacts, partner.get(m), keyOf(m.source!.fact)));
+  extra = extra.filter((e) => e.target!.fact.type !== 'code' || e.target!.fact.ambiguous || !keptNearby(source, sourceFacts, partner.get(e), keyOf(e.target!.fact)));
 
   // Page-wide check: a missing fact that shows up as an extra one elsewhere is a move, not two errors.
   const usedExtra = new Set<Finding>();

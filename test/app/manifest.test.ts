@@ -12,8 +12,9 @@ function block(name: string): string {
 }
 
 describe('manifest.yml', () => {
-  it('has the placeholder app ID and a supported runtime', () => {
-    assert.match(manifest, /id: ari:cloud:ecosystem::app\/00000000-0000-0000-0000-000000000000/);
+  it('has a registered app ID and a supported runtime', () => {
+    assert.match(manifest, /id: ari:cloud:ecosystem::app\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+    assert.doesNotMatch(manifest, /app\/00000000-0000-0000-0000-000000000000/);
     assert.match(manifest, /name: nodejs(22|24|26)\.x/);
   });
 
@@ -36,10 +37,10 @@ describe('manifest.yml', () => {
     for (const [, name] of manifest.matchAll(/function: (\S+)/g)) assert.ok(defined.has(name), `${name} is defined`);
   });
 
-  it('trigger: updated page only, ignoreSelf, no write scope for trash events', () => {
+  it('trigger: updated page only, no Jira-only ignoreSelf filter, no write scope for trash events', () => {
     const trigger = block('trigger');
     assert.deepEqual([...trigger.matchAll(/- (avi:\S+)/g)].map((m) => m[1]), ['avi:confluence:updated:page']);
-    assert.match(trigger, /ignoreSelf: true/);
+    assert.doesNotMatch(trigger, /ignoreSelf/);
     assert.ok(!/write:confluence-content/.test(manifest));
   });
 
