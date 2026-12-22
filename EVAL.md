@@ -9,7 +9,7 @@ This file reports how well Unison's deterministic engine does on a frozen benchm
 - **The pairs are synthetic.** They are invented page pairs, not real Confluence pages. Every name, address and number is fictional. Any result here is a result on synthetic data. It is not a claim about real handbooks.
 - **72 pairs:** an English page against a German, French or Spanish page, 24 per language. Mix: 24 clean, 27 with planted errors, 21 traps. 60 problems are labelled (43 DIFFERS, 5 MISSING, 4 EXTRA, 8 CANNOT TELL). Source: [bench/README.md](bench/README.md).
 - **The benchmark was frozen before the rules were final.** Labels were written before and without running the engine. `bench/FROZEN.txt` holds the SHA-256 of each pairs file, and `pnpm bench` stops if a pair file changed.
-- **The benchmark has been run 8 times** (3 on 20 Dec, 5 on 22 Dec, listed under Results). Engine rules changed between runs, tuned on separate development sets, never on these pairs. Treat the numbers as a development result, not a blind test.
+- **The benchmark has been run 10 times** (3 on 20 Dec, 7 on 22 Dec, listed under Results). Engine rules changed between runs, tuned on separate development sets, never on these pairs. Treat the numbers as a development result, not a blind test.
 - **"Clean" means no labelled problem:** 24 clean pairs plus 11 trap pairs that carry no label make 35 pairs without a labelled problem.
 - **False alarms are the main weakness.** Unison flags many clean pairs, and a person has to review each one.
 - **Some labels are judgment calls.** [bench/README.md](bench/README.md) lists them.
@@ -40,7 +40,7 @@ From `bench/score.ts`:
 
 ## Results
 
-### Run 8, 22 Dec 2026 (current engine)
+### Run 8, 22 Dec 2026 (runs 9 and 10 gave the same numbers)
 
 Command: `pnpm bench` (from `app/`), after the false-alarm fixes made on a third development set (`test/dev3/`, 60 synthetic pairs written blind, without access to the engine or this benchmark). In that round, every rule that matches a fact by a guess (a spelled-out ordinal, a bare `$` against US dollars, an age or a unit a few words away) may only say CANNOT TELL, never AGREES. Two different currencies now give DIFFERS. The earlier rounds are in `test/dev2/FIXES.md`.
 
@@ -71,6 +71,8 @@ The digit baseline only says that a pair differs somewhere. Unison names the fac
 | 6 | 22 Dec | after dev2 fixes, cycle 1 | 52 | 3 | 36 | 21 | 15 |
 | 7 | 22 Dec | after dev2 fixes, cycle 2 (years, section references, German compound durations, fortnight) | 52 | 3 | 36 | 21 | 15 |
 | 8 | 22 Dec | after dev3 fixes (guessing rules may only say CANNOT TELL; currencies) | 52 | 3 | 22 | 27 | 15 |
+| 9 | 22 Dec | no engine change | 52 | 3 | 22 | 27 | 15 |
+| 10 | 22 Dec | `8 days` against "acht Tage" is CANNOT TELL (current engine) | 52 | 3 | 22 | 27 | 15 |
 
 Runs 1, 3 and 4 come from `docs/HANDOFF.md` and the lead's command output. Run 5 recorded only three numbers (in `docs/audit/claims-check.md`).
 
@@ -78,14 +80,18 @@ On the second development set, the two cycles moved false alarms from 88 to 4 an
 
 On the third development set (`node --import ./test/register.mjs test/dev3/run.ts`), the dev3 round moved false alarms from 39 to 2 and flagged clean pairs from 17 of 36 to 11 of 36, with 33 of 33 labelled problems right and 0 missed. Needless CANNOT TELL rose from 11 to 20: the price of letting the guessing rules only ask a person, never agree. On the frozen benchmark, run 8 moved false alarms from 36 to 22 and needless CANNOT TELL from 21 to 27; right verdicts and misses did not change.
 
+## Cross-language matrix
+
+`test/engine/matrix.test.ts` runs the real extractor over all 12 ordered language pairs and eight fact types (days, months, hours, money, percentages, dates, times, codes). It checks that an equal value agrees, a changed value is flagged, the verdict stays the same when the pages swap, and an applied fix makes the pair agree without touching other text. The sentences are short and written by us, so this is a regression check, not an accuracy measure. It found one real bug: English `8 days` against German "acht Tage" gave DIFFERS, because the phrase was only read as a week. It now gives CANNOT TELL; `7 days` still agrees.
+
 ## Tests
 
 Command: `pnpm test` (from `app/`), 22 Dec 2026, after all of the day's changes.
 
 | Measure | 22 Dec 2026 |
 |---|---|
-| Tests | 588 |
-| Pass | 587 |
+| Tests | 615 |
+| Pass | 614 |
 | Fail | 0 |
 | Todo | 1 (`de-date-styles-swapped-order`, a safe CANNOT TELL) |
 

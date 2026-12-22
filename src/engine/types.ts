@@ -99,6 +99,8 @@ export interface Fact {
   end: number;
   /** Set when the text has more than one reading. Such a fact can only lead to CANNOT TELL. */
   ambiguous?: { reason: string; candidates: string[] };
+  /** The word-for-word value of a phrase read as an idiom: '8' for 'acht Tage', which is read as a week. */
+  literal?: string;
 }
 
 // ---------- Findings ----------

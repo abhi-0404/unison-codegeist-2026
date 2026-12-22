@@ -807,10 +807,16 @@ export function extractQuantities(toks: NumTok[], ctx: QuantityContext): Cand[] 
         if (r === undefined) return undefined;
         // Spelled-out idioms: huit jours and acht Tage are a week, quinze jours and quince días two weeks.
         const idiom = t.word !== undefined && key === 'day' ? IDIOM_DAYS[lang][foldWord(t.word.text.toLowerCase())] : undefined;
-        if (idiom !== undefined && unit === 'day' && frac === undefined) r.value = String(idiom);
+        let literal: string | undefined;
+        if (idiom !== undefined && unit === 'day' && frac === undefined) {
+          literal = r.value;
+          r.value = String(idiom);
+        }
         let amb = r.amb;
         if (amb !== undefined && (unit === '' || amb.candidates.length === 0)) amb = undefined;
-        return { fact: mkFact('duration', r.value, quote, q.qs, unit, amb), d: { t: 'duration', num, unit: q.unit, compound: false } };
+        const fact = mkFact('duration', r.value, quote, q.qs, unit, amb);
+        if (literal !== undefined) fact.literal = literal;
+        return { fact, d: { t: 'duration', num, unit: q.unit, compound: false } };
       }
       case 'time': {
         if (q.time === undefined || t.amb !== undefined) return undefined;

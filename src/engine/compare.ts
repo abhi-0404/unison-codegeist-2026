@@ -361,6 +361,19 @@ function comparePair(sRefs: FactRef[], tRefs: FactRef[], texts: PairTexts, win?:
     res.done.push(cannotTell(s?.ref, t.ref, ambiguousReason(t.ref.fact)));
   }
 
+  // 2a. 8 days against acht Tage: usually a week, but it can also mean eight days.
+  const literalMatch = (a: Fact, b: Fact): boolean =>
+    a.type === 'duration' && b.type === 'duration' && a.unit === b.unit && a.literal !== undefined && a.literal === b.value;
+  for (const s of S) {
+    if (s.used) continue;
+    const t = T.find((x) => !x.used && (literalMatch(s.ref.fact, x.ref.fact) || literalMatch(x.ref.fact, s.ref.fact)));
+    if (!t) continue;
+    s.used = true;
+    t.used = true;
+    const phrase = (s.ref.fact.literal !== undefined ? s : t).ref.fact;
+    res.done.push(cannotTell(s.ref, t.ref, `"${phrase.quote}" can mean ${phrase.value} or ${phrase.literal} days. A person must decide.`));
+  }
+
   // 2b. Ranges of plain numbers against ranges of times or dates: 9-17 against 9 bis 17 Uhr.
   res.done.push(...bridgeRanges(S, T, texts.source, texts.target, finding));
 
