@@ -10,7 +10,7 @@ Unison is a Forge app for HR, legal and documentation teams that keep the same C
 
 It checks numbers, dates, durations, money, times, links, emails and codes in English, German, French and Spanish. Fixed rules decide every verdict. No AI model does.
 
-Testing it? Start with [JUDGES.md](JUDGES.md). Measured results are in [EVAL.md](EVAL.md). The open agent skill is [skill.md](skill.md). Privacy: [PRIVACY.md](PRIVACY.md). License: [MIT](LICENSE).
+**[Install Unison on your Confluence site](https://developer.atlassian.com/console/install/46c2f15b-97a1-4382-91e2-a8e8d3424730?signature=AYABeBtGkLcXCTOt3a3LCdNf7XoAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBZHXEfrBrpCO0NeWISFaoYAAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDJBj%2BeYzGroVNfMA8AIBEIA7piuLlhVLGz70poJJii9skgCZES9EZ%2FQUrvSy2socfURtylcOp%2F%2BJTzaRc8%2BRrzfMV%2FknwatBfMwyKpwAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgEKVtGgUCEc9VMNSyEaXrRBAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMhCA4dkPF%2F34tM7R%2BAgEQgDuAq13afMvPDNHvD8GRy3lzKso%2FSZaAURVXo9IayHNzr%2FZrrHUVW4%2BT%2BaYGgrhsLiUosvtgeYeN7E2LPAAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAZGXDPB56mrvgLivUuIAQqMAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAyy7kA8AX52F0U9WyECARCAOwgjMyRM3VVYP3biT47L5i3yr146LdoW6%2BADOuLV7Z8yaqh0BdzVoM44kFWdJuswxp%2Bj%2BiZOBwealBHXAgAAAAAMAAAQAAAAAAAAAAAAAAAAAICxYUM046RZ1KURA8vW28n%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKfOQAufHN%2BEPPPlbYU9Pz7KvqAypuUziO6Ra6MwfnOw0eaWME9Dn271Wpia3Ckb2wV1HgduDa8h8ZHmH4MKHw5GtI%3D&product=confluence)**. Testing it? Start with [JUDGES.md](JUDGES.md). Measured results are in [EVAL.md](EVAL.md). The open agent skill is [skill.md](skill.md). Privacy: [PRIVACY.md](PRIVACY.md). License: [MIT](LICENSE).
 
 ## Who it is for
 
@@ -62,7 +62,7 @@ Unison uses these exact words everywhere.
 | DIFFERS | Aligned blocks hold different values for the same kind of fact. |
 | MISSING | The original has a fact that its aligned block does not. |
 | EXTRA | The translation has a fact that the original does not. |
-| CANNOT TELL | Alignment is weak, a format is ambiguous, or the units do not convert exactly. A person decides. |
+| CANNOT TELL | Alignment is weak, a format is ambiguous, or time units do not convert exactly. A person decides. |
 
 Examples of CANNOT TELL: 1 month against 30 days, working days against calendar days, a bare `1.000`, the date `03/04/2026`.
 
@@ -155,6 +155,8 @@ The benchmark method and results are in [EVAL.md](EVAL.md) and [bench/README.md]
 
 Engine:
 
+- Sections are matched by order. If a translation puts sections in another order, Unison can report false differences and offer a wrong fix. Check the section before you apply one.
+- Not every unit is compared: Celsius against Fahrenheit, or litres against millilitres, is not noticed.
 - `1,000` on a German page gives CANNOT TELL.
 - Partial dates (`31.12.`), "Viertel nach drei", `24/7` and "Article 5(2)" give stray numbers.
 - Local phone numbers without `+` are not read.

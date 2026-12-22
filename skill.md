@@ -17,7 +17,7 @@ Before you tell anyone a translation is ready, call `check-translation`. Report 
 
 1. Unison is installed on the Confluence site.
 2. A site or org admin turns on the MCP tools: admin.atlassian.com > Apps > Sites > the site > Connected apps > Unison > Details > "Expose tools to MCP-compatible apps". They are off by default.
-3. Your MCP client connects to `https://mcp.atlassian.com/forge/[APP ID]` (the app ID is the UUID part of the app's ID). The client opens an Atlassian consent screen. The person picks the site and approves.
+3. Your MCP client connects to `https://mcp.atlassian.com/forge/46c2f15b-97a1-4382-91e2-a8e8d3424730`. The client opens an Atlassian consent screen. The person picks the site and approves.
 4. A person links the original page and its translations in the Unison app. You cannot link pages.
 
 If a tool answers "User consent required", ask the person to open Rovo chat, ask the Unison agent one question there, and then retry. Other Forge developers reported this as a working fix for a preview issue.
@@ -63,7 +63,7 @@ You can pass the original page or any translation as `pageId`. From the original
 | DIFFERS | Matching blocks hold different values for the same kind of fact, for example 30 days and 14 Tage. | Report both quotes. Do not say which page is right. |
 | MISSING | The original has a fact that the matching block in the translation does not. | Report the quote from the original. |
 | EXTRA | The translation has a fact that the original does not. | Report the quote from the translation. |
-| CANNOT TELL | The blocks do not line up well, a format is ambiguous (a bare `1.000`, the date `03/04/2026`), or the units do not convert exactly (1 month against 30 days, working days against calendar days). | Report it with the `reason`. A person decides. |
+| CANNOT TELL | The blocks do not line up well, a format is ambiguous (a bare `1.000`, the date `03/04/2026`), or time units do not convert exactly (1 month against 30 days, working days against calendar days). | Report it with the `reason`. A person decides. |
 
 ## Hard rules
 
