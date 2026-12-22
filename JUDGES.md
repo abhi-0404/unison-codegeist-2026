@@ -8,6 +8,8 @@ This guide has a 5-minute path and a 10-minute path. Both use the built-in sampl
 INSTALL LINK: to be added after deploy
 ```
 
+**First result in 90 seconds:** install, open Apps > **Unison**, choose a space under "Try it with sample pages", select "Create sample pages", open "Mitarbeiterhandbuch (Unison sample)", and select **Unison** under the page title. The German page is compared with English at once, and the first card is a DIFFERS: English says 30 days, German says 14 Tage.
+
 ## Before you start
 
 - Use your Atlassian "One Atlassian" demo site (Confluence, with Rovo).
@@ -35,13 +37,13 @@ Do the 5-minute path up to step 9, then add the steps below before you remove th
 1. **Other verdicts.** Open the French and Spanish comparisons. The sample is built to show more than one kind of result:
    - French: a hotel limit that differs from the other languages, and a carry-over limit of 5 days that the French page leaves out (a MISSING result).
    - Spanish: "días naturales" (calendar days) against "working days" in English. Unison shows CANNOT TELL and says why, because a person must decide.
-   - Use the verdict buttons ("All", "DIFFERS", "MISSING", and so on) to filter.
+   - When a comparison has more than one kind of result, filter buttons with counts appear (for example "All 2" and "DIFFERS 1").
 2. **Facts that agree.** Select "Show ... agreeing facts". Some of them look different but are the same, such as `1,250.50` in English and `1.250,50` in German, or "two weeks" and "14 days".
-3. **What is not checked.** Scroll to "Not checked". It lists content Unison does not read.
+3. **What is not checked.** When a page holds content Unison does not read (for example macros or images), a "Not checked" section lists it. The sample pages have none, so the section does not appear there.
 4. **Overview.** Go to the Unison global page. The linked sets are listed under "Needs attention first". Use "Search linked pages" to filter by title or by a language such as German.
 5. **Re-check on edit.** Edit the English sample page (for example change a number) and publish. Wait up to 3 minutes. Open the Unison byline on the German page. Either the status changed, or the row shows "Out of date" until you select "Check again".
-6. **Link your own pages (optional).** On any page, select Unison under the title. Choose whether the page is the original or a translation, set the language, paste the other page's link or ID, and select "Link pages". You need access to both pages.
-7. **Ask the Rovo agent.** Open Rovo chat and choose the **Unison** agent. Try a conversation starter, such as "Which facts differ between this page and its translation?". The agent only repeats what the Unison actions return, uses the five verdict words, and cannot change pages.
+6. **Link your own pages (optional).** On any page, select Unison under the title. Choose whether the page is the original or a translation, set the language, paste the other page's link or ID, and select "Link pages". You need edit rights on both pages to link them, and on at least one to unlink them. With read-only access, Unison says "You can read this page but not edit it" instead of showing the form.
+7. **Ask the Rovo agent.** Open one of the sample pages first, then open Rovo chat there and choose the **Unison** agent. The actions use the page that is open; from anywhere else, include the page link in your question. Try a conversation starter, such as "Which facts differ between this page and its translation?". The agent only repeats what the Unison actions return, uses the five verdict words, and cannot change pages.
 8. **MCP tools (optional).** See the next section.
 9. **Remove the sample** as in step 10 of the 5-minute path.
 
@@ -53,7 +55,9 @@ MCP tools are off by default. An admin must turn them on:
 2. Open Apps > Sites > your site > Connected apps > Unison > Details.
 3. Turn on "Expose tools to MCP-compatible apps".
 
-The app exposes three read-only tools: `check-translation`, `list-mismatches` and `explain-mismatch`. None of them can write to a page.
+The app exposes three read-only tools: `check-translation`, `list-mismatches` and `explain-mismatch`. Each takes a page ID or page address. None of them can write to a page.
+
+If a tool answers that user consent is required, ask the Unison agent one question in Rovo chat first, then call the tool again. Developers reported this behaviour of the MCP preview on the Atlassian developer forum.
 
 ## What to expect
 
@@ -73,4 +77,6 @@ The app exposes three read-only tools: `check-translation`, `list-mismatches` an
 | A row shows "Out of date" | A page changed after the last check. Open the comparison and select "Check again". |
 | No Rovo agent or MCP tools | Confirm the site has Rovo. For MCP, turn on "Expose tools to MCP-compatible apps" as above. |
 | "You have no spaces where Unison can create pages" | Ask for permission to add pages to a space, then try again. |
+| "Another change is still running" | Unison is still creating or removing sample pages. Wait a moment, then try again. |
+| "You can read this page but not edit it" | Linking, unlinking and applying a fix need edit permission on the page. |
 | Sample removal reports pages left behind | Select "Forget remaining sample pages". This deletes no page. Delete any left page yourself. |
