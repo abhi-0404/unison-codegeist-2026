@@ -22,6 +22,10 @@ Unison does not store names, email addresses or Atlassian account IDs as separat
 - The app has no server of its own and calls no outside service. It calls no AI model.
 - Two optional features pass results on: the Rovo agent, which Atlassian runs, and the MCP tools. MCP tools are off until an admin turns them on. A connected client then receives quotes that the person using it is allowed to read.
 
+## Logs
+
+If something fails, the app writes a short line to the Forge app log: an error code or an error type, and in one case the IDs of the two pages. It never writes page text, names or account IDs. The logs are used only to find faults.
+
 ## Deleting data
 
 - "Remove sample pages" deletes the sample pages and their stored data.
